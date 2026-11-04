@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 440" fill="none">
+  <defs>
+    <pattern id="floor" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0v28" stroke="#5798ac" stroke-opacity=".27"/>
+    </pattern>
+    <g id="crate">
+      <path d="M0 12 22 0l34 11-22 13z" fill="#81b8c6"/>
+      <path d="M0 12v38l34 13V24z" fill="#528c9f"/>
+      <path d="M34 24v39l22-14V11z" fill="#32677d"/>
+      <path d="m8 28 17 6m-17 6 10 4" stroke="#a8ced4" stroke-width="2"/>
+    </g>
+    <g id="rack">
+      <path d="M0 26 39 6l151 34-39 22zM0 108l39-20 151 34-39 22zM0 190l39-20 151 34-39 22zM0 272l39-20 151 34-39 22z" fill="#336a81" fill-opacity=".65" stroke="#6596a9" stroke-width="2"/>
+      <use href="#crate" x="18" y="51"/><use href="#crate" x="77" y="64"/>
+      <use href="#crate" x="26" y="132"/><use href="#crate" x="87" y="146"/>
+      <use href="#crate" x="19" y="213"/><use href="#crate" x="79" y="226"/>
+      <path d="M0 26v258m151-222v258m39-280v258M0 108l151 36m-151 46 151 36M0 272l151 36" stroke="#77a4b4" stroke-width="4"/>
+    </g>
+  </defs>
+  <path d="M0 176h560v264H0z" fill="url(#floor)" transform="skewY(-5)"/>
+  <use href="#rack" transform="translate(104 114) scale(.82)"/>
+  <use href="#rack" transform="translate(319 64)"/>
+  <path d="M224 192v-68l160-65 54 15v102" stroke="#3cc9d5" stroke-width="2" stroke-dasharray="5 6"/>
+  <g stroke="#55d8e0" stroke-width="2">
+    <circle cx="224" cy="192" r="13"/><circle cx="438" cy="176" r="13"/>
+    <path d="M367 54a27 27 0 0 1 34 0m-28 7a17 17 0 0 1 22 0m-16 7a7 7 0 0 1 10 0"/>
+  </g>
+  <g fill="#55d8e0"><circle cx="224" cy="192" r="5"/><circle cx="438" cy="176" r="5"/><circle cx="384" cy="74" r="3"/></g>
+</svg>

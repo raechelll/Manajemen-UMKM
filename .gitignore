@@ -1,0 +1,9 @@
+.env
+backend/__pycache__/
+backend/**/*.pyc
+frontend/node_modules/
+frontend/.next/
+mqtt/data/*
+mqtt/log/*
+!mqtt/data/.gitkeep
+!mqtt/log/.gitkeep
