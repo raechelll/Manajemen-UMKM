@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Manrope, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { cache, type CSSProperties } from "react";
 import "./globals.css";
 import { I18nProvider } from "@/i18n/I18nProvider";
@@ -7,13 +7,26 @@ import { LocationPermission } from "@/components/LocationPermission";
 import { AppIdentity } from "@/components/AppIdentity";
 import { cookies } from "next/headers";
 
-const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+const manrope = localFont({
+  src: "./fonts/manrope.ttf",
+  weight: "200 800",
+  display: "swap",
+  variable: "--font-manrope",
+});
+const mono = localFont({
+  src: "./fonts/jetbrains-mono.ttf",
+  weight: "100 800",
+  display: "swap",
+  variable: "--font-mono",
+});
 const publicApi = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const fallbackName = "Sistem Manajemen Rantai Pasok UMKM";
 
 function assetUrl(path?: string) {
   if (!path) return undefined;
+  if (publicApi === "/api" && path.startsWith("/uploads/")) {
+    return `${publicApi}${path}`;
+  }
   try {
     const url = new URL(path, publicApi);
     return ["http:", "https:"].includes(url.protocol) ? url.href : undefined;

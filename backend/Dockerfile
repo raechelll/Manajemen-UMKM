@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql-clie
     && pip install --upgrade pip && pip install -r requirements.txt
 
 COPY . .
+RUN mkdir -p /app/uploads /app/backups
 
 EXPOSE 8000
 

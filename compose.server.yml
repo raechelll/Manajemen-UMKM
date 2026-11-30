@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:17.11-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mqtt:
+    image: eclipse-mosquitto:2.1.2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MQTT_WS_PORT:-9002}:9001"
+    volumes:
+      - ./mqtt/config/mosquitto.server.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mqtt/config/server.passwd:/mosquitto/config/server.passwd:ro
+      - mqtt_data:/mosquitto/data
+
+  backend:
+    build: ./backend
+    command: ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      ENABLE_DEMO_LOGIN: "false"
+      FRONTEND_URL: https://simpas-umkm.rachel.my.id
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      MQTT_HOST: mqtt
+      MQTT_PORT: 1883
+      MQTT_USERNAME: ${MQTT_USERNAME:?Set MQTT_USERNAME in .env}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@rachel.my.id}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8092}:8000"
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/backups:/app/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mqtt:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.server
+    environment:
+      PUBLIC_APP_ORIGIN: https://simpas-umkm.rachel.my.id
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8093}:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  mqtt_data:

@@ -1,7 +1,7 @@
 "use client";
 
 import { AppName } from "@/components/AppIdentity";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandMark, Icon } from "@/components/Icons";
@@ -9,22 +9,27 @@ import { PreferenceControls } from "@/components/PreferenceControls";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/lib/api";
 
+type DemoAccount = { label: string; email: string; password?: string };
+
 export default function LoginPage() {
   const { t } = useI18n();
   const router = useRouter();
-  const [email, setEmail] = useState("admin@iotumkm.local");
-  const [password, setPassword] = useState("admin123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const demoAccounts = [
-    { label: "Superadmin", email: "admin@iotumkm.local", password: "admin123" },
-    { label: "Admin", email: "staff@iotumkm.local", password: "demo1234" },
-    { label: "Owner", email: "owner@iotumkm.local", password: "demo1234" },
-    { label: "Purchasing", email: "purchasing@iotumkm.local", password: "demo1234" },
-    { label: "Petugas Gudang", email: "gudang@iotumkm.local", password: "demo1234" },
-    { label: "Data Analyst", email: "analyst@iotumkm.local", password: "demo1234" },
-  ];
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<DemoAccount[]>("/auth/demo-accounts", { signal: controller.signal })
+      .then(setDemoAccounts)
+      .catch(() => {
+        // Manual login is available if demo accounts cannot be loaded.
+      });
+    return () => controller.abort();
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -97,10 +102,28 @@ export default function LoginPage() {
           <Link className="login-forgot-link" href="/forgot-password">
             {t("login.forgotPassword")}
           </Link>
-          <div className="demo-account-list" aria-label={t("login.demoAccounts")}>
-            <span>{t("login.demoAccounts")}</span>
-            <div>{demoAccounts.map((account) => <button type="button" className="button button-ghost demo-account-button" key={account.email} onClick={() => { setEmail(account.email); setPassword(account.password); setError(""); }}>{account.label}</button>)}</div>
-          </div>
+          {demoAccounts.length > 0 && (
+            <div className="demo-account-list" aria-label={t("login.demoAccounts")}>
+              <span>{t(demoAccounts.every((account) => account.password) ? "login.demoAccounts" : "login.chooseDemoAccount")}</span>
+              <div>
+                {demoAccounts.map((account) => (
+                  <button
+                    type="button"
+                    className="button button-ghost demo-account-button"
+                    key={account.email}
+                    onClick={() => {
+                      setEmail(account.email);
+                      setPassword(account.password ?? "");
+                      if (!account.password) document.getElementById("password")?.focus();
+                      setError("");
+                    }}
+                  >
+                    {account.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <button className="button button-primary" disabled={loading}>
             {loading ? (
               t("login.checking")

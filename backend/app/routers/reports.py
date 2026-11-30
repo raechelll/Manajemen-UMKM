@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.routers.listing import sort_order, validate_date_range
+
 import csv
 import io
 import zipfile
@@ -205,6 +207,7 @@ REPORT_COLUMN_LABELS = {
 
 
 def _filters(definition: dict[str, Any], date_from: date | None, date_to: date | None, search: str, product_id: int | None, warehouse_id: int | None, status: str, source: str) -> tuple[str, dict[str, Any]]:
+    validate_date_range(date_from, date_to)
     clauses: list[str] = []
     params: dict[str, Any] = {"date_from": date_from, "date_to": date_to}
     date_column = definition["date"]
@@ -266,12 +269,14 @@ def _pdf_display(value: Any, column: str, locale: str) -> str:
     return display[:240]
 
 
-def _rows(db: Session, kind: str, date_from: date | None, date_to: date | None, search: str, product_id: int | None, warehouse_id: int | None, status: str, source: str, limit: int | None = None, offset: int = 0) -> tuple[dict[str, Any], list[dict[str, Any]], int]:
+def _rows(db: Session, kind: str, date_from: date | None, date_to: date | None, search: str, product_id: int | None, warehouse_id: int | None, status: str, source: str, limit: int | None = None, offset: int = 0, sort: str = "") -> tuple[dict[str, Any], list[dict[str, Any]], int]:
     definition = _get_definition(kind)
     where, params = _filters(definition, date_from, date_to, search, product_id, warehouse_id, status, source)
     base = f"SELECT * FROM ({definition['sql']}) report_rows{where}"
     total = db.execute(text(f"SELECT count(*) FROM ({base}) counted"), params).scalar_one()
-    sql = f"{base} ORDER BY {definition['order']}"
+    direction = sort_order(sort, {"asc": "ASC", "desc": "DESC"}, "")
+    order = ",".join(f"{column} {direction}" for column in definition["columns"]) if direction else definition["order"]
+    sql = f"{base} ORDER BY {order}"
     if limit is not None:
         sql += " LIMIT :limit OFFSET :offset"
         params.update(limit=limit, offset=offset)
@@ -290,8 +295,8 @@ def options(db: Session = Depends(get_db), _: User = Depends(require_permission(
 
 
 @router.get("/{kind}")
-def report(kind: str, date_from: date | None = None, date_to: date | None = None, search: str = "", product_id: int | None = None, warehouse_id: int | None = None, status: str = "", source: str = "", page: int = Query(1, ge=1), page_size: int = Query(10, ge=10, le=100), db: Session = Depends(get_db), _: User = Depends(require_permission("reports.read"))):
-    definition, records, total = _rows(db, kind, date_from, date_to, search, product_id, warehouse_id, status, source, page_size, (page - 1) * page_size)
+def report(kind: str, date_from: date | None = None, date_to: date | None = None, search: str = "", product_id: int | None = None, warehouse_id: int | None = None, status: str = "", source: str = "", sort: str = "", page: int = Query(1, ge=1), page_size: int = Query(10, ge=10, le=100), db: Session = Depends(get_db), _: User = Depends(require_permission("reports.read"))):
+    definition, records, total = _rows(db, kind, date_from, date_to, search, product_id, warehouse_id, status, source, page_size, (page - 1) * page_size, sort)
     return {"columns": definition["columns"], "items": records, "total": total, "page": page, "page_size": page_size, "total_pages": (total + page_size - 1) // page_size}
 
 
@@ -456,8 +461,8 @@ def _pdf(
 
 
 @router.get("/{kind}/export")
-def export_report(request: Request, kind: str, format: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), locale: str = Query("id", pattern="^(id|en)$"), disposition: str = Query("attachment", pattern="^(attachment|inline)$"), date_from: date | None = None, date_to: date | None = None, search: str = "", product_id: int | None = None, warehouse_id: int | None = None, status: str = "", source: str = "", db: Session = Depends(get_db), actor: User = Depends(require_permission("reports.read"))):
-    definition, records, _ = _rows(db, kind, date_from, date_to, search, product_id, warehouse_id, status, source, 50000)
+def export_report(request: Request, kind: str, format: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), locale: str = Query("id", pattern="^(id|en)$"), disposition: str = Query("attachment", pattern="^(attachment|inline)$"), date_from: date | None = None, date_to: date | None = None, search: str = "", product_id: int | None = None, warehouse_id: int | None = None, status: str = "", source: str = "", sort: str = "", db: Session = Depends(get_db), actor: User = Depends(require_permission("reports.read"))):
+    definition, records, _ = _rows(db, kind, date_from, date_to, search, product_id, warehouse_id, status, source, 50000, sort=sort)
     columns = definition["columns"]
     filename = f"simpas-{kind}-{date.today().isoformat()}.{format}"
     if format == "pdf":

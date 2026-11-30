@@ -1,5 +1,8 @@
 "use client";
 
+import { DatePresets } from "@/components/DatePresets";
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { Modal } from "@/components/Modal";
@@ -40,15 +43,16 @@ export default function MovementsPage() {
     users: [],
   });
   const [selected, setSelected] = useState<Movement | null>(null);
-  const [query, setQuery] = useState("");
-  const [product, setProduct] = useState("");
-  const [warehouse, setWarehouse] = useState("");
-  const [kind, setKind] = useState("");
-  const [user, setUser] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", product: "", warehouse: "", kind: "", user: "", dateFrom: "", dateTo: "", page: 1, pageSize: 10 });
+  const [query, setQuery] = filters.field("query");
+  const [product, setProduct] = filters.field("product");
+  const [warehouse, setWarehouse] = filters.field("warehouse");
+  const [kind, setKind] = filters.field("kind");
+  const [user, setUser] = filters.field("user");
+  const [dateFrom, setDateFrom] = filters.field("dateFrom");
+  const [dateTo, setDateTo] = filters.field("dateTo");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -59,6 +63,7 @@ export default function MovementsPage() {
       .catch(() => null);
   }, []);
   useEffect(() => {
+    if (!filters.ready) return;
     let active = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
@@ -96,11 +101,7 @@ export default function MovementsPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [page, pageSize, query, product, warehouse, kind, user, dateFrom, dateTo]);
-  useEffect(
-    () => setPage(1),
-    [pageSize, query, product, warehouse, kind, user, dateFrom, dateTo],
-  );
+  }, [filters.ready, page, pageSize, query, product, warehouse, kind, user, dateFrom, dateTo]);
   return (
     <>
       <div className="page-head">
@@ -188,7 +189,8 @@ export default function MovementsPage() {
             <input
               className="input"
               type="date"
-              value={dateFrom}
+              max={dateTo || undefined}
+                value={dateFrom}
               onChange={(event) => setDateFrom(event.target.value)}
             />
           </FilterField>
@@ -199,11 +201,14 @@ export default function MovementsPage() {
             <input
               className="input"
               type="date"
-              value={dateTo}
+              min={dateFrom || undefined}
+                value={dateTo}
               onChange={(event) => setDateTo(event.target.value)}
             />
           </FilterField>
         </div>
+        <DatePresets onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} />
+        <FilterTools filters={filters} displayValues={{ product: options.products.find((item) => String(item.id_produk) === product)?.nama_produk, warehouse: options.warehouses.find((item) => String(item.id_gudang) === warehouse)?.nama_gudang, user: options.users.find((item) => String(item.id_pengguna) === user)?.nama }} />
         {error ? <div className="error-box table-error">{error}</div> : null}
         <div className="table-wrap">
           {loading ? (
@@ -280,6 +285,7 @@ export default function MovementsPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

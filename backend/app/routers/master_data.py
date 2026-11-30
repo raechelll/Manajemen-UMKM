@@ -1,3 +1,4 @@
+from app.routers.listing import sort_order
 from datetime import datetime, timezone
 from math import ceil
 
@@ -192,14 +193,14 @@ def delete_unit(item_id: int, request: Request, db: Session = Depends(get_db), a
 
 
 @router.get("/products")
-def products(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), search: str = "", category_id: int | None = None, type: str | None = None, is_active: bool | None = None, db: Session = Depends(get_db), _: User = Depends(require_permission("master.read"))):
+def products(sort: str = "", page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), search: str = "", category_id: int | None = None, type: str | None = None, is_active: bool | None = None, db: Session = Depends(get_db), _: User = Depends(require_permission("master.read"))):
     filters = [Product.deleted_at.is_(None)]
     if search: filters.append(or_(Product.kode_produk.ilike(f"%{search}%"), Product.nama_produk.ilike(f"%{search}%")))
     if category_id: filters.append(Product.id_kategori == category_id)
     if type: filters.append(Product.jenis_produk == type)
     if is_active is not None: filters.append(Product.is_aktif == is_active)
     total = db.scalar(select(func.count()).select_from(Product).where(*filters)) or 0
-    query = select(Product).options(selectinload(Product.category), selectinload(Product.unit)).where(*filters).order_by(Product.nama_produk).offset((page-1)*page_size).limit(page_size)
+    query = select(Product).options(selectinload(Product.category), selectinload(Product.unit)).where(*filters).order_by(text(sort_order(sort, {"name_asc": "nama_produk ASC,id_produk ASC", "name_desc": "nama_produk DESC,id_produk DESC"}, "nama_produk ASC,id_produk ASC"))).offset((page-1)*page_size).limit(page_size)
     items = [product_json(item) for item in db.scalars(query).all()]
     return {"items": items, "page": page, "page_size": page_size, "total": total, "total_pages": ceil(total/page_size) if total else 0}
 
@@ -211,6 +212,7 @@ def product_counts(db: Session = Depends(get_db), _: User = Depends(require_perm
 @router.get("/products/deleted")
 def deleted_products(
     search: str = "",
+    sort: str = "",
     category_id: int | None = None,
     type: str | None = None,
     is_active: bool | None = None,
@@ -239,7 +241,7 @@ def deleted_products(
         select(Product)
         .options(selectinload(Product.category), selectinload(Product.unit))
         .where(*filters)
-        .order_by(Product.deleted_at.desc())
+        .order_by(text(sort_order(sort, {"name_asc": "nama_produk ASC,id_produk ASC", "name_desc": "nama_produk DESC,id_produk DESC"}, "deleted_at DESC,id_produk DESC")))
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()

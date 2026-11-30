@@ -1,4 +1,5 @@
 .env
+mqtt/config/server.passwd
 backend/__pycache__/
 backend/**/*.pyc
 frontend/node_modules/

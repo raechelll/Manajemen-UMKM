@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "./FilterTools";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -12,6 +14,7 @@ import { Pagination } from "./Pagination";
 type Row = Record<string, unknown>;
 type Option = { value: string | number; label: string };
 export type IotField = {
+  normalizeValue?: (value: unknown) => unknown;
   key: string;
   label: string;
   type?: "text" | "number" | "select" | "checkbox" | "datetime-local" | "json";
@@ -65,11 +68,13 @@ export function IotCrudPage({
     active_count: 0,
     deleted_count: 0,
   });
-  const [tab, setTab] = useState<"active" | "deleted">("active");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ tab: "active", query: "", page: 1, pageSize: 10 });
+  const [tab, setTab] = filters.field("tab");
+  const [query, setQuery] = filters.field("query");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -80,10 +85,17 @@ export function IotCrudPage({
   const [mode, setMode] = useState<Mode>(null);
   const [selected, setSelected] = useState<Row | null>(null);
   const [form, setForm] = useState<Record<string, string | boolean>>({});
+  const requestVersion = useRef(0);
+  const refreshing = useRef(false);
 
-  async function load() {
-    setLoading(true);
-    setError("");
+  async function load(background = false) {
+    if (!filters.ready || (background && refreshing.current)) return;
+    const version = ++requestVersion.current;
+    refreshing.current = true;
+    if (!background) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -95,19 +107,27 @@ export function IotCrudPage({
         api<PageResult>(`${endpoint}?${params}`),
         api<Counts>(`${endpoint}/counts`),
       ]);
+      if (version !== requestVersion.current) return;
       setRows(result.items);
       setPages(result.total_pages);
+      setTotal(result.total);
       setCounts(countData);
     } catch (reason) {
+      if (version !== requestVersion.current) return;
       setError(reason instanceof Error ? reason.message : t("common.loadFailed"));
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) {
+        setLoading(false);
+        refreshing.current = false;
+      }
     }
   }
   useEffect(() => {
-    api<User>("/auth/me")
+    let active = true;
+    const refreshPermissions = () => api<User>("/auth/me")
       .then((user) => {
-        const admin = ["ADMIN", "SUPERADMIN"].includes(user.role.nama_role);
+        if (!active) return;
+        const admin = user.is_superadmin;
         const permissions = new Set(
           user.role.permissions.map((item) => item.kode),
         );
@@ -122,13 +142,40 @@ export function IotCrudPage({
           admin || permissions.has(`${deletedPermissionPrefix}.delete`),
         );
       })
-      .catch(() => null);
+      .catch(() => {
+        if (!active) return;
+        setCanWrite(false);
+        setCanReadDeleted(false);
+        setCanRestore(false);
+        setCanPermanent(false);
+      });
+    void refreshPermissions();
+    window.addEventListener("focus", refreshPermissions);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshPermissions);
+    };
   }, [deletedPermissionPrefix, writePermission]);
   useEffect(() => {
     const timer = window.setTimeout(load, 250);
-    return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, tab, endpoint]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setPage(1), [query, tab, pageSize]);
+    return () => {
+      window.clearTimeout(timer);
+      requestVersion.current++;
+      refreshing.current = false;
+    };
+  }, [filters.ready, page, pageSize, query, tab, endpoint]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (endpoint !== "/iot/devices" || mode !== null) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [endpoint, page, pageSize, query, tab, mode]);
 
   function notify(message: string) {
     setToast(message);
@@ -138,7 +185,8 @@ export function IotCrudPage({
     setForm(
       Object.fromEntries(
         fields.map((field) => {
-          const source = row?.[field.key] ?? field.defaultValue ?? "";
+          const initialValue = row?.[field.key] ?? field.defaultValue ?? "";
+          const source = field.normalizeValue ? field.normalizeValue(initialValue) : initialValue;
           const raw =
             field.type === "json" && typeof source === "object"
               ? JSON.stringify(source, null, 2)
@@ -290,6 +338,7 @@ export function IotCrudPage({
             </div>
           </FilterField>
         </div>
+        <FilterTools filters={filters} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -401,6 +450,7 @@ export function IotCrudPage({
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

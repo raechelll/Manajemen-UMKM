@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { Modal } from "@/components/Modal";
@@ -59,15 +61,16 @@ type ReadingPage = { items: Reading[]; total: number; total_pages: number };
 export default function Monitoring() {
   const { t, locale, formatDate, formatNumber } = useI18n();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [warehouse, setWarehouse] = useState("");
+  const filters = useListFilters({ warehouse: "", sensorFilter: "", source: "", page: 1, pageSize: 10 });
+  const [warehouse, setWarehouse] = filters.field("warehouse");
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [trend, setTrend] = useState<Trend[]>([]);
   const [readings, setReadings] = useState<Reading[]>([]);
   const [selected, setSelected] = useState<Sensor | null>(null);
-  const [sensorFilter, setSensorFilter] = useState("");
-  const [source, setSource] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [sensorFilter, setSensorFilter] = filters.field("sensorFilter");
+  const [source, setSource] = filters.field("source");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -82,6 +85,7 @@ export default function Monitoring() {
   useEffect(() => {
     let active = true;
     async function loadTelemetry() {
+      if (!filters.ready) return;
       setLoading(true);
       try {
         const suffix = warehouse ? `?warehouse_id=${warehouse}` : "";
@@ -110,9 +114,10 @@ export default function Monitoring() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [warehouse, t]);
+  }, [filters.ready, warehouse, t]);
   useEffect(() => {
     let active = true;
+    if (!filters.ready) return;
     setReadingsLoading(true);
     const params = new URLSearchParams({
       page: String(page),
@@ -141,8 +146,7 @@ export default function Monitoring() {
     return () => {
       active = false;
     };
-  }, [warehouse, sensorFilter, source, page, pageSize, t]);
-  useEffect(() => setPage(1), [warehouse, sensorFilter, source, pageSize]);
+  }, [filters.ready, warehouse, sensorFilter, source, page, pageSize, t]);
   return (
     <>
       <div className="page-head">
@@ -255,6 +259,7 @@ export default function Monitoring() {
             </select>
           </FilterField>
         </div>
+        <FilterTools filters={filters} displayValues={{ warehouse: warehouses.find((item) => String(item.id_gudang) === warehouse)?.nama_gudang, sensorFilter: sensors.find((item) => String(item.id_sensor) === sensorFilter)?.kode_sensor }} />
         <div className="table-wrap">
           {readingsLoading ? (
             <div className="loading-state">{t("iot.loadingReadings")}</div>
@@ -324,6 +329,7 @@ export default function Monitoring() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

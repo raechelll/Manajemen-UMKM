@@ -26,6 +26,7 @@ type Result = {
   jumlah_testing: number;
   is_best_model: boolean;
   metrics: {
+    baseline?: { mae: number; model_beats_baseline: boolean; mae_improvement_percent: number | null };
     mae: number;
     rmse: number;
     mape: number | null;
@@ -97,6 +98,7 @@ export default function PredictionResultsPage() {
                 <th>MAPE</th>
                 <th>WAPE</th>
                 <th>R²</th>
+                <th>{t("analytics.baseline")}</th>
                 <th>{t("analytics.dataQuality")}</th>
                 <th>{t("analytics.trainTest")}</th>
                 <th>{t("common.actions")}</th>
@@ -149,6 +151,16 @@ export default function PredictionResultsPage() {
                     {row.metrics?.r2 == null
                       ? "—"
                       : formatNumber(row.metrics.r2)}
+                  </td>
+                  <td>
+                    {row.metrics?.baseline ? (
+                      <>
+                        <span>{t(row.metrics.baseline.model_beats_baseline ? "analytics.baselineBetter" : "analytics.baselineWorse")}</span>
+                        <small className="analytics-quality-detail">
+                          {t("analytics.baselineMae", { value: formatNumber(row.metrics.baseline.mae) })}
+                        </small>
+                      </>
+                    ) : t("analytics.baselineUnavailable")}
                   </td>
                   <td>
                     <span className={`badge quality-${(row.metrics?.data_quality ?? row.data_quality ?? "minimal").toLowerCase()}`}>

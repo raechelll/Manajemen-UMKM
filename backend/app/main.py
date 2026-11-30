@@ -8,15 +8,20 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.database import engine
-from app.routers import activity_logs, analytics, auth, dashboard, database_admin, inventory, iot, iot_admin, master_data, purchases, reports, roles, sales, settings as settings_router, users
+from app.routers import activity_logs, analytics, auth, dashboard, database_admin, demo_accounts, inventory, iot, iot_admin, master_data, purchases, reports, roles, sales, settings as settings_router, users
 from app.services.mqtt_consumer import mqtt_consumer
+from app.services.notifications import notification_worker
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     mqtt_consumer.start()
-    yield
-    mqtt_consumer.stop()
+    notification_worker.start()
+    try:
+        yield
+    finally:
+        notification_worker.stop()
+        mqtt_consumer.stop()
 
 app = FastAPI(
     title="Supply Chain UMKM API",
@@ -38,6 +43,7 @@ app.include_router(dashboard.router)
 app.include_router(users.router)
 app.include_router(roles.router)
 app.include_router(settings_router.router)
+app.include_router(demo_accounts.router)
 app.include_router(activity_logs.router)
 app.include_router(master_data.router)
 app.include_router(purchases.router)

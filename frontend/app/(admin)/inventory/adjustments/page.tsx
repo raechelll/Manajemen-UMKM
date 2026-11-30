@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { Modal } from "@/components/Modal";
@@ -51,9 +53,10 @@ export default function AdjustmentsPage() {
   const [mode, setMode] = useState<
     "create" | "edit" | "confirm-save" | "confirm-delete" | null
   >(null);
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", page: 1, pageSize: 10 });
+  const [query, setQuery] = filters.field("query");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -69,21 +72,29 @@ export default function AdjustmentsPage() {
     catatan: "",
   });
   const comparisonPrefillOpened = useRef(false);
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
       const result = await api<Page>(
-        `/inventory/adjustments?page=${page}&page_size=${pageSize}&search=${encodeURIComponent(query)}`,
-      );
+        `/inventory/adjustments?page=${page}&page_size=${pageSize}&search=${encodeURIComponent(query)}`, { signal: request.signal });
+      if (!request.current()) return;
       setRows(result.items);
+      if (!request.current()) return;
       setTotal(result.total);
+      if (!request.current()) return;
       setPages(result.total_pages);
     } catch (reason) {
+      if (!request.current()) return;
       setError(
         reason instanceof Error ? reason.message : t("common.loadFailed"),
       );
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
@@ -95,7 +106,7 @@ export default function AdjustmentsPage() {
       .then(([optionData, user]) => {
         setOptions(optionData);
         setCanAdjust(
-          ["ADMIN", "SUPERADMIN"].includes(user.role.nama_role) ||
+          user.is_superadmin ||
             user.role.permissions.some(
               (permission) => permission.kode === "inventory.adjust",
             ),
@@ -106,8 +117,7 @@ export default function AdjustmentsPage() {
   useEffect(() => {
     const timer = window.setTimeout(load, 300);
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setPage(1), [pageSize, query]);
+  }, [page, pageSize, query, filters.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   async function refreshCurrent(productId: string, warehouseId: string) {
     if (!productId || !warehouseId) {
       setCurrent(null);
@@ -370,6 +380,7 @@ export default function AdjustmentsPage() {
             {t("adjustments.count", { count: total })}
           </span>
         </div>
+        <FilterTools filters={filters} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -454,6 +465,7 @@ export default function AdjustmentsPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

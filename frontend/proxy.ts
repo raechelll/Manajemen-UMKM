@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 
 export function proxy(request: NextRequest) {
   const loggedIn = Boolean(request.cookies.get("access_token")?.value);
+  const origin = process.env.PUBLIC_APP_ORIGIN ?? request.url;
   if (request.nextUrl.pathname === "/login") {
     return loggedIn
-      ? NextResponse.redirect(new URL("/dashboard", request.url))
+      ? NextResponse.redirect(new URL("/dashboard", origin))
       : NextResponse.next();
   }
   if (!loggedIn) {
-    const login = new URL("/login", request.url);
+    const login = new URL("/login", origin);
     login.searchParams.set("next", request.nextUrl.pathname);
     return NextResponse.redirect(login);
   }

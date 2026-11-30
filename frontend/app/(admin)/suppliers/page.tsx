@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { FilterField } from "@/components/FilterField";
@@ -56,9 +58,10 @@ export default function SuppliersPage() {
   const [supplierProducts, setSupplierProducts] = useState<SupplierProduct[]>(
     [],
   );
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", page: 1, pageSize: 10, tab: "active" });
+  const [query, setQuery] = filters.field("query");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -66,7 +69,7 @@ export default function SuppliersPage() {
   const [toast, setToast] = useState("");
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [admin, setAdmin] = useState(false);
-  const [tab, setTab] = useState<"active" | "deleted">("active");
+  const [tab, setTab] = filters.field("tab");
   const [counts, setCounts] = useState<Counts>({
     active_count: 0,
     deleted_count: 0,
@@ -82,7 +85,11 @@ export default function SuppliersPage() {
     canRestore = admin || permissions.has("suppliers.deleted.restore"),
     canPermanent = admin || permissions.has("suppliers.deleted.delete");
 
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
@@ -91,18 +98,24 @@ export default function SuppliersPage() {
           ? `/suppliers/deleted?page=${page}&page_size=${pageSize}&search=${encodeURIComponent(query)}`
           : `/suppliers?page=${page}&page_size=${pageSize}&search=${encodeURIComponent(query)}`;
       const [result, nextCounts] = await Promise.all([
-        api<Page<Supplier>>(path),
-        api<Counts>("/suppliers/counts"),
+        api<Page<Supplier>>(path, { signal: request.signal }),
+        api<Counts>("/suppliers/counts", { signal: request.signal }),
       ]);
+      if (!request.current()) return;
       setSuppliers(result.items);
+      if (!request.current()) return;
       setTotal(result.total);
+      if (!request.current()) return;
       setPages(result.total_pages);
+      if (!request.current()) return;
       setCounts(nextCounts);
     } catch (reason) {
+      if (!request.current()) return;
       setError(
         reason instanceof Error ? reason.message : t("common.loadFailed"),
       );
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
@@ -113,7 +126,7 @@ export default function SuppliersPage() {
     ])
       .then(([result, user]) => {
         setProducts(result.items);
-        setAdmin(["ADMIN", "SUPERADMIN"].includes(user.role.nama_role));
+        setAdmin(user.is_superadmin);
         setPermissions(
           new Set(user.role.permissions.map((permission) => permission.kode)),
         );
@@ -123,11 +136,10 @@ export default function SuppliersPage() {
   useEffect(() => {
     const timer = window.setTimeout(load, 300);
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, tab]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setPage(1), [query, tab]);
+  }, [page, pageSize, query, tab, filters.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (tab === "deleted" && !canReadDeleted) setTab("active");
-  }, [tab, canReadDeleted]);
+    if (tab === "deleted" && !canReadDeleted && !loading) setTab("active");
+  }, [tab, canReadDeleted, loading]);
   function notify(message: string) {
     setToast(message);
     window.setTimeout(() => setToast(""), 3000);
@@ -333,6 +345,7 @@ export default function SuppliersPage() {
             </div>
           </FilterField>
         </div>
+        <FilterTools filters={filters} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -438,6 +451,7 @@ export default function SuppliersPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

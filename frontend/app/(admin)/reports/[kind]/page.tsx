@@ -1,5 +1,8 @@
 "use client";
 
+import { DatePresets } from "@/components/DatePresets";
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { FilterField } from "@/components/FilterField";
@@ -42,7 +45,7 @@ const SUMMARY_COLUMNS: Record<ReportKind, string[]> = {
 };
 
 function isoDate(date: Date) {
-  return date.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(date);
 }
 
 export default function ReportPageView() {
@@ -52,9 +55,8 @@ export default function ReportPageView() {
     : "purchases";
   const { t, locale, formatDate, formatNumber } = useI18n();
   const initialDates = useMemo(() => {
-    const end = new Date();
-    const start = new Date(end.getFullYear(), end.getMonth(), 1);
-    return { start: isoDate(start), end: isoDate(end) };
+    const today = isoDate(new Date());
+    return { start: today.slice(0, 8) + "01", end: today };
   }, []);
   const [options, setOptions] = useState<Options>({
     products: [],
@@ -66,15 +68,17 @@ export default function ReportPageView() {
     total: 0,
     total_pages: 0,
   });
-  const [search, setSearch] = useState("");
-  const [dateFrom, setDateFrom] = useState(initialDates.start);
-  const [dateTo, setDateTo] = useState(initialDates.end);
-  const [product, setProduct] = useState("");
-  const [warehouse, setWarehouse] = useState("");
-  const [status, setStatus] = useState("");
-  const [source, setSource] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ search: "", dateFrom: initialDates.start, dateTo: initialDates.end, product: "", warehouse: "", status: "", source: "", page: 1, pageSize: 10, sort: "" });
+  const [sort] = filters.field("sort");
+  const [search, setSearch] = filters.field("search");
+  const [dateFrom, setDateFrom] = filters.field("dateFrom");
+  const [dateTo, setDateTo] = filters.field("dateTo");
+  const [product, setProduct] = filters.field("product");
+  const [warehouse, setWarehouse] = filters.field("warehouse");
+  const [status, setStatus] = filters.field("status");
+  const [source, setSource] = filters.field("source");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -89,21 +93,14 @@ export default function ReportPageView() {
         ),
       );
   }, [t]);
-  useEffect(() => {
-    setPage(1);
-    setSearch("");
-    setProduct("");
-    setWarehouse("");
-    setStatus("");
-    setSource("");
-  }, [kind]);
 
   function queryString(includePage = true) {
     const query = new URLSearchParams({
-      date_from: dateFrom,
-      date_to: dateTo,
       search,
     });
+    if (dateFrom) query.set("date_from", dateFrom);
+    if (dateTo) query.set("date_to", dateTo);
+    if (sort) query.set("sort", sort);
     if (includePage) {
       query.set("page", String(page));
       query.set("page_size", String(pageSize));
@@ -116,25 +113,32 @@ export default function ReportPageView() {
   }
 
   useEffect(() => {
+    if (!filters.ready || (dateFrom && dateTo && dateFrom > dateTo)) { setLoading(false); return; }
+    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
         const result = await api<ReportPage>(
-          `/reports/${kind}?${queryString()}`,
+          `/reports/${kind}?${queryString()}`, { signal: controller.signal },
         );
+        if (!active) return;
         setData(result);
         setError("");
       } catch (reason) {
+        if (!active) return;
         setError(
           reason instanceof Error ? reason.message : t("common.loadFailed"),
         );
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    filters.ready,
+    sort,
     kind,
     search,
     dateFrom,
@@ -147,10 +151,6 @@ export default function ReportPageView() {
     pageSize,
     t,
   ]);
-  useEffect(
-    () => setPage(1),
-    [search, dateFrom, dateTo, product, warehouse, status, source, pageSize],
-  );
 
   function exportQuery(format: "csv" | "pdf", disposition = "attachment") {
     const query = queryString(false);
@@ -161,6 +161,7 @@ export default function ReportPageView() {
   }
 
   async function exportFile(format: "csv" | "pdf") {
+    if (dateFrom && dateTo && dateFrom > dateTo) { setError(t("filters.invalidDates")); return; }
     setExporting(format);
     setError("");
     try {
@@ -191,6 +192,7 @@ export default function ReportPageView() {
   }
 
   function printReport() {
+    if (dateFrom && dateTo && dateFrom > dateTo) { setError(t("filters.invalidDates")); return; }
     setError("");
     const url = `${API_URL}/reports/${kind}/export?${exportQuery("pdf", "inline")}`;
     const printWindow = window.open(url, "_blank");
@@ -281,6 +283,7 @@ export default function ReportPageView() {
               <input
                 className="input"
                 type="date"
+                max={dateTo || undefined}
                 value={dateFrom}
                 onChange={(event) => setDateFrom(event.target.value)}
               />
@@ -289,6 +292,7 @@ export default function ReportPageView() {
               <input
                 className="input"
                 type="date"
+                min={dateFrom || undefined}
                 value={dateTo}
                 onChange={(event) => setDateTo(event.target.value)}
               />
@@ -357,6 +361,8 @@ export default function ReportPageView() {
             ) : null}
           </div>
         </div>
+        <DatePresets onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} />
+        <FilterTools filters={filters} displayValues={{ product: options.products.find((item) => String(item.id_produk) === product)?.nama_produk, warehouse: options.warehouses.find((item) => String(item.id_gudang) === warehouse)?.nama_gudang }} sortOptions={[{ value: "asc", label: t("filters.ascending") }, { value: "desc", label: t("filters.descending") }]} />
         {error ? <div className="error-box table-error">{error}</div> : null}
         <div className="report-count">
           <span>{t("report.preview")}</span>
@@ -399,6 +405,7 @@ export default function ReportPageView() {
           )}
         </div>
         <Pagination
+          total={data.total}
           page={page}
           pages={data.total_pages}
           pageSize={pageSize}

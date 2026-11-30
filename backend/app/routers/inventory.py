@@ -1,3 +1,4 @@
+from app.routers.listing import sort_order, validate_date_range
 from datetime import date
 from math import ceil
 
@@ -182,10 +183,12 @@ def current_stock(product_id: int, warehouse_id: int, db: Session = Depends(get_
 
 @router.get("/inventory")
 def inventory(
+    sort: str = "",
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), search: str = "",
     category_id: int | None = None, warehouse_id: int | None = None, stock_status: str | None = None,
     db: Session = Depends(get_db), _: User = Depends(require_permission("inventory.read")),
 ):
+    order = sort_order(sort, {"name_asc": "nama_produk ASC,id_produk ASC,id_gudang ASC", "stock_asc": "stok_saat_ini ASC,id_produk ASC,id_gudang ASC", "stock_desc": "stok_saat_ini DESC,id_produk ASC,id_gudang ASC"}, "nama_produk ASC,nama_gudang ASC,id_produk ASC,id_gudang ASC")
     conditions = ["1=1"]; params: dict = {"limit": page_size, "offset": (page - 1) * page_size}
     if search: conditions.append("(kode_produk ILIKE :search OR nama_produk ILIKE :search)"); params["search"] = f"%{search}%"
     if category_id: conditions.append("id_kategori=:category"); params["category"] = category_id
@@ -193,7 +196,7 @@ def inventory(
     if stock_status: conditions.append("status_stok=:stock_status"); params["stock_status"] = stock_status
     where = " AND ".join(conditions)
     total = db.execute(text(STOCK_CTE + f"SELECT count(*) FROM labeled WHERE {where}"), params).scalar_one()
-    rows = db.execute(text(STOCK_CTE + f"SELECT * FROM labeled WHERE {where} ORDER BY nama_produk,nama_gudang LIMIT :limit OFFSET :offset"), params).mappings().all()
+    rows = db.execute(text(STOCK_CTE + f"SELECT * FROM labeled WHERE {where} ORDER BY {order} LIMIT :limit OFFSET :offset"), params).mappings().all()
     return {"items": rows, "page": page, "page_size": page_size, "total": total, "total_pages": ceil(total / page_size) if total else 0}
 
 
@@ -234,6 +237,7 @@ def movements(
     user_id: int | None = None, date_from: date | None = None, date_to: date | None = None,
     db: Session = Depends(get_db), _: User = Depends(require_permission("inventory.read")),
 ):
+    validate_date_range(date_from, date_to)
     conditions = ["1=1"]; params: dict = {"limit": page_size, "offset": (page - 1) * page_size}
     if search: conditions.append("(kode_produk ILIKE :search OR nama_produk ILIKE :search OR referensi ILIKE :search)"); params["search"] = f"%{search}%"
     if product_id: conditions.append("id_produk=:product"); params["product"] = product_id

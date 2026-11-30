@@ -70,7 +70,8 @@ services:
       MQTT_PORT: 1883
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
-      APP_ENV: development
+      APP_ENV: ${APP_ENV:-development}
+      ENABLE_DEMO_LOGIN: ${ENABLE_DEMO_LOGIN:-false}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       FRONTEND_URL: ${FRONTEND_URL}
       SMTP_HOST: ${SMTP_HOST:-}

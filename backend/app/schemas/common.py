@@ -93,6 +93,7 @@ class SettingsIn(BaseModel):
     logo_url: str = Field(default="", max_length=300)
     favicon_url: str = Field(default="", max_length=300)
     notification_email_enabled: str = Field(default="true", pattern="^(true|false)$")
+    notification_worker_enabled: str = Field(default="false", pattern="^(true|false)$")
     notify_low_stock: str = Field(default="true", pattern="^(true|false)$")
     notify_iot_alerts: str = Field(default="true", pattern="^(true|false)$")
     daily_digest: str = Field(default="false", pattern="^(true|false)$")

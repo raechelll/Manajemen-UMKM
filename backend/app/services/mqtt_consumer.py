@@ -73,6 +73,9 @@ class IoTMqttConsumer:
             logger.warning("MQTT disconnected (%s); automatic reconnect is active", reason_code)
 
     def _on_message(self, client, userdata, message) -> None:
+        # Retained snapshots may predate a reconnect by days.
+        if getattr(message, "retain", False):
+            return
         device_code = ""
         sensor_code = ""
         try:
@@ -101,7 +104,9 @@ class IoTMqttConsumer:
                     else None
                 )
                 requested_source = str(payload.get("source", "IOT")).upper()
-                source = requested_source if requested_source in {"IOT", "SIMULASI"} else "IOT"
+                if requested_source not in {"IOT", "SIMULASI"}:
+                    raise ValueError("invalid data source")
+                source = requested_source
                 message_id = str(payload.get("message_id", "")).strip()[:160] or None
                 timestamp_value = payload.get("timestamp")
                 if timestamp_value:
@@ -167,7 +172,9 @@ class IoTMqttConsumer:
             logger.warning("Invalid heartbeat JSON from %s", device_code)
             return
 
-        reported_status = str(payload.get("status", "ONLINE")).upper()
+        reported_status = str(payload.get("status", "")).upper()
+        if reported_status not in {"ONLINE", "OFFLINE"} or payload.get("source", "IOT") != "IOT":
+            return
         is_offline = reported_status == "OFFLINE"
         sensor_status = payload.get("sensor_status", {})
         if not isinstance(sensor_status, dict):
@@ -283,6 +290,7 @@ class IoTMqttConsumer:
                     JOIN gudang g ON g.id_gudang=d.id_gudang
                     WHERE d.kode_perangkat=:device AND s.kode_sensor=:sensor
                       AND d.deleted_at IS NULL AND s.deleted_at IS NULL
+                      AND d.status<>'NONAKTIF'
                       AND s.is_aktif=true
                     """
                 ),
@@ -366,11 +374,13 @@ class IoTMqttConsumer:
                                         CAST(:sensor_code AS text),
                                         CAST(:reading_status AS text)
                                       )
-                    WHERE id_perangkat=:device
+                    WHERE id_perangkat=:device AND :source='IOT'
+                      AND status<>'NONAKTIF' AND deleted_at IS NULL
+                      AND kode_perangkat=:device_code
                     """
                 ),
                 {"device": sensor["id_perangkat"], "sensor_code": sensor_code,
-                 "reading_status": reading_status},
+                 "reading_status": reading_status, "source": source, "device_code": device_code},
             )
             if reading_status != "OK":
                 db.commit()
@@ -402,12 +412,13 @@ class IoTMqttConsumer:
                         """
                         SELECT 1 FROM peringatan_sensor
                         WHERE id_sensor=:sensor AND jenis_peringatan=:kind
+                          AND sumber_data=:source
                           AND status IN ('BARU','DITANGANI')
                           AND waktu_peringatan>=now()-interval '15 minutes'
                         LIMIT 1
                         """
                     ),
-                    {"sensor": sensor["id_sensor"], "kind": warning_type},
+                    {"sensor": sensor["id_sensor"], "kind": warning_type, "source": source},
                 ).first()
                 if not existing:
                     label = sensor["nama_sensor"] or sensor_code
@@ -420,8 +431,8 @@ class IoTMqttConsumer:
                             """
                             INSERT INTO peringatan_sensor
                               (id_sensor,nilai,nilai_minimum,nilai_maksimum,
-                               jenis_peringatan,pesan,status)
-                            VALUES (:sensor,:value,:minimum,:maximum,:kind,:message,'BARU')
+                               jenis_peringatan,pesan,status,sumber_data)
+                            VALUES (:sensor,:value,:minimum,:maximum,:kind,:message,'BARU',:source)
                             """
                         ),
                         {
@@ -431,6 +442,7 @@ class IoTMqttConsumer:
                             "maximum": threshold["nilai_maksimum"],
                             "kind": warning_type,
                             "message": message,
+                            "source": source,
                         },
                     )
             db.commit()
@@ -463,7 +475,7 @@ class IoTMqttConsumer:
         return minimum <= value <= maximum
 
     def _watchdog_loop(self) -> None:
-        while not self.watchdog_stop.wait(60):
+        while not self.watchdog_stop.wait(15):
             self._mark_stale_devices_offline()
 
     def _mark_stale_devices_offline(self) -> None:

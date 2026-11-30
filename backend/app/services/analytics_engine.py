@@ -120,6 +120,7 @@ def evaluate_and_forecast(
 
     actual_parts: list[np.ndarray] = []
     predicted_parts: list[np.ndarray] = []
+    baseline_parts: list[np.ndarray] = []
     folds: list[dict[str, Any]] = []
 
     if len(values) >= 42:
@@ -137,6 +138,7 @@ def evaluate_and_forecast(
             )
             actual_parts.append(fold_actual)
             predicted_parts.append(fold_prediction)
+            baseline_parts.append(np.full(len(fold_actual), float(np.mean(values[train_end - 7:train_end]))))
             folds.append(
                 {
                     "training_start": dates[0].isoformat(),
@@ -157,6 +159,7 @@ def evaluate_and_forecast(
         )
         actual_parts.append(fold_actual)
         predicted_parts.append(fold_prediction)
+        baseline_parts.append(np.full(len(fold_actual), float(np.mean(values[split - 7:split]))))
         folds.append(
             {
                 "training_start": dates[0].isoformat(),
@@ -171,10 +174,19 @@ def evaluate_and_forecast(
     actual = np.concatenate(actual_parts)
     evaluated = np.concatenate(predicted_parts)
     metrics = calculate_metrics(actual, evaluated)
+    baseline_metrics = calculate_metrics(actual, np.concatenate(baseline_parts))
+    model_mae = float(mean_absolute_error(actual, evaluated))
+    baseline_mae = float(mean_absolute_error(actual, np.concatenate(baseline_parts)))
     forecast = np.maximum(_fit_predict(values, horizon, algorithm, params), 0)
     first_fold, last_fold = folds[0], folds[-1]
     metadata: dict[str, Any] = {
         **metrics,
+        "baseline": {
+            "method": "SEVEN_DAY_MEAN",
+            **baseline_metrics,
+            "model_beats_baseline": model_mae < baseline_mae,
+            "mae_improvement_percent": round((baseline_mae - model_mae) / baseline_mae * 100, 2) if baseline_mae > 0 else None,
+        },
         "jumlah_data": len(values),
         "jumlah_training": first_fold["training_size"],
         "jumlah_testing": int(sum(fold["testing_size"] for fold in folds)),

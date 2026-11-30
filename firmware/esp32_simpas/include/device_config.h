@@ -3,11 +3,11 @@
 #include <Arduino.h>
 
 // Ganti sebelum upload. Jangan commit kredensial produksi ke repository publik.
-inline constexpr char WIFI_SSID[] = "GANTI_NAMA_WIFI";
-inline constexpr char WIFI_PASSWORD[] = "GANTI_PASSWORD_WIFI";
+inline constexpr char WIFI_SSID[] = "Rawr";
+inline constexpr char WIFI_PASSWORD[] = "12345678";
 
 // Gunakan IP komputer yang menjalankan Docker, bukan localhost dari ESP32.
-inline constexpr char MQTT_HOST[] = "192.168.1.10";
+inline constexpr char MQTT_HOST[] = "192.168.11.173";
 inline constexpr uint16_t MQTT_PORT = 1883;
 inline constexpr char MQTT_USERNAME[] = "";
 inline constexpr char MQTT_PASSWORD[] = "";

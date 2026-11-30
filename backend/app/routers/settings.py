@@ -31,6 +31,7 @@ DEFAULTS = {
     "logo_url": "",
     "favicon_url": "",
     "notification_email_enabled": "true",
+    "notification_worker_enabled": "false",
     "notify_low_stock": "true",
     "notify_iot_alerts": "true",
     "daily_digest": "false",
@@ -62,6 +63,21 @@ def get_settings(db: Session = Depends(get_db), _: User = Depends(require_permis
 def get_public_settings(db: Session = Depends(get_db)):
     values = read_settings(db)
     return {key: values[key] for key in ("site_name", "site_short_name", "site_tagline", "logo_url", "favicon_url")}
+
+
+@router.get("/notification-deliveries")
+def notification_deliveries(db: Session = Depends(get_db), _: User = Depends(require_permission("settings.update"))):
+    values = read_settings(db)
+    rows = db.execute(text("""
+        SELECT id,category,recipient,status,attempts,error,created_at,sent_at
+        FROM notifikasi_email ORDER BY id DESC LIMIT 30
+    """)).mappings().all()
+    return {
+        "smtp_configured": bool(settings.smtp_host),
+        "recipient": values["support_email"],
+        "enabled": values["notification_worker_enabled"] == "true",
+        "items": rows,
+    }
 
 
 @router.post("/assets/{kind}")

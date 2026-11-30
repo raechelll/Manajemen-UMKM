@@ -8,14 +8,18 @@ export function Pagination({
   pageSize,
   onPage,
   onPageSize,
+  total,
 }: {
   page: number;
   pages: number;
   pageSize: number;
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
+  total?: number;
 }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
+  const first = total && page <= pages ? (page - 1) * pageSize + 1 : 0;
+  const last = total && page <= pages ? Math.min(page * pageSize, total) : 0;
   return (
     <div className="pagination">
       <label className="page-size">
@@ -31,6 +35,7 @@ export function Pagination({
         </select>
       </label>
       <span>
+        {total !== undefined && <span className="pagination-range">{t("filters.showing", { first: formatNumber(first), last: formatNumber(last), total: formatNumber(total) })} · </span>}
         {t("common.page")} {Math.max(1, page)} / {Math.max(1, pages)}
       </span>
       <div>

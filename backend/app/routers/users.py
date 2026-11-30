@@ -32,10 +32,17 @@ def user_counts(db: Session = Depends(get_db), _: User = Depends(require_permiss
     return {"active_count": db.scalar(select(func.count()).select_from(User).where(User.deleted_at.is_(None))) or 0, "deleted_count": db.scalar(select(func.count()).select_from(User).where(User.deleted_at.is_not(None))) or 0}
 
 
+@router.get("/options")
+def user_options(db: Session = Depends(get_db), _: User = Depends(require_permission("users.read"))):
+    return [{"id_role": role.id_role, "nama_role": role.nama_role} for role in db.scalars(select(Role).order_by(Role.nama_role))]
+
+
 @router.get("/deleted")
-def deleted_users(search: str = "", page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db), _: User = Depends(require_permission("users.deleted.read"))):
+def deleted_users(search: str = "", role_id: int | None = None, is_active: bool | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db), _: User = Depends(require_permission("users.deleted.read"))):
     filters = [User.deleted_at.is_not(None)]
     if search: filters.append(or_(User.nama.ilike(f"%{search}%"), User.email.ilike(f"%{search}%")))
+    if role_id is not None: filters.append(User.id_role == role_id)
+    if is_active is not None: filters.append(User.status_aktif == is_active)
     total = db.scalar(select(func.count()).select_from(User).where(*filters)) or 0
     rows = db.scalars(select(User).options(selectinload(User.role)).where(*filters).order_by(User.deleted_at.desc()).offset((page-1)*page_size).limit(page_size)).all()
     deleter_ids = {row.deleted_by for row in rows if row.deleted_by}; deleters = dict(db.execute(select(User.id_pengguna, User.nama).where(User.id_pengguna.in_(deleter_ids))).all()) if deleter_ids else {}

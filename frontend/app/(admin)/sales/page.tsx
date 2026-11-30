@@ -1,5 +1,8 @@
 "use client";
 
+import { DatePresets } from "@/components/DatePresets";
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { FilterField } from "@/components/FilterField";
 import { Icon } from "@/components/Icons";
@@ -70,14 +73,16 @@ export default function SalesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const [customerFilter, setCustomerFilter] = useState("");
-  const [warehouseFilter, setWarehouseFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", status: "", customerFilter: "", warehouseFilter: "", dateFrom: "", dateTo: "", page: 1, pageSize: 10, sort: "" });
+  const [sort] = filters.field("sort");
+  const [query, setQuery] = filters.field("query");
+  const [status, setStatus] = filters.field("status");
+  const [customerFilter, setCustomerFilter] = filters.field("customerFilter");
+  const [warehouseFilter, setWarehouseFilter] = filters.field("warehouseFilter");
+  const [dateFrom, setDateFrom] = filters.field("dateFrom");
+  const [dateTo, setDateTo] = filters.field("dateTo");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [mode, setMode] = useState<Mode>(null);
@@ -107,7 +112,11 @@ export default function SalesPage() {
     [lines],
   );
 
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready || (dateFrom && dateTo && dateFrom > dateTo)) { setLoading(false); return; }
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
@@ -116,22 +125,27 @@ export default function SalesPage() {
         page_size: String(pageSize),
         search: query,
       });
+      if (sort) params.set("sort", sort);
       if (status) params.set("status", status);
       if (customerFilter) params.set("customer_id", customerFilter);
       if (warehouseFilter) params.set("warehouse_id", warehouseFilter);
       if (dateFrom) params.set("date_from", dateFrom);
       if (dateTo) params.set("date_to", dateTo);
-      const result = await api<Page<Sale>>(`/sales?${params}`);
+      const result = await api<Page<Sale>>(`/sales?${params}`, { signal: request.signal });
+      if (!request.current()) return;
       setRows(result.items);
+      if (!request.current()) return;
       setTotal(result.total);
+      if (!request.current()) return;
       setPages(result.total_pages);
     } catch (reason) {
+      if (!request.current()) return;
       setError(reason instanceof Error ? reason.message : t("sales.loadError"));
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
-
   useEffect(() => {
     Promise.all([
       api<Page<Customer>>("/customers?page=1&page_size=100"),
@@ -141,7 +155,7 @@ export default function SalesPage() {
       .then(([customerData, warehouseData, user]) => {
         setCustomers(customerData.items);
         setWarehouses(warehouseData);
-        setAdmin(["ADMIN", "SUPERADMIN"].includes(user.role.nama_role));
+        setAdmin(user.is_superadmin);
         setPermissions(new Set(user.role.permissions.map((item) => item.kode)));
       })
       .catch((reason) =>
@@ -162,10 +176,7 @@ export default function SalesPage() {
     warehouseFilter,
     dateFrom,
     dateTo,
-  ]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    setPage(1);
-  }, [query, status, customerFilter, warehouseFilter, dateFrom, dateTo]);
+  , filters.ready, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadStock(warehouseId: string) {
     if (!warehouseId) {
@@ -383,7 +394,8 @@ export default function SalesPage() {
             <input
               className="input"
               type="date"
-              value={dateFrom}
+              max={dateTo || undefined}
+                value={dateFrom}
               onChange={(event) => setDateFrom(event.target.value)}
             />
           </FilterField>
@@ -391,11 +403,14 @@ export default function SalesPage() {
             <input
               className="input"
               type="date"
-              value={dateTo}
+              min={dateFrom || undefined}
+                value={dateTo}
               onChange={(event) => setDateTo(event.target.value)}
             />
           </FilterField>
         </div>
+        <DatePresets onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} />
+        <FilterTools filters={filters} displayValues={{ customerFilter: customers.find((item) => String(item.id_pelanggan) === customerFilter)?.nama, warehouseFilter: warehouses.find((item) => String(item.id_gudang) === warehouseFilter)?.nama_gudang }} sortOptions={[{ value: "date_desc", label: t("filters.newest") }, { value: "date_asc", label: t("filters.oldest") }, { value: "total_desc", label: t("filters.totalDesc") }]} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -454,6 +469,7 @@ export default function SalesPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

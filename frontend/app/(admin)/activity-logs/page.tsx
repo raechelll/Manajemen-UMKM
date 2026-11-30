@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { FilterField } from "@/components/FilterField";
@@ -13,13 +15,14 @@ type LocationState = "requesting" | "granted" | "denied" | "unavailable";
 export default function ActivityLogs() {
   const { t, formatDate } = useI18n();
   const [logs, setLogs] = useState<Activity[]>([]);
-  const [query, setQuery] = useState("");
-  const [action, setAction] = useState("");
-  const [actor, setActor] = useState("");
-  const [date, setDate] = useState("");
+  const filters = useListFilters({ query: "", action: "", actor: "", date: "", page: 1, pageSize: 10 });
+  const [query, setQuery] = filters.field("query");
+  const [action, setAction] = filters.field("action");
+  const [actor, setActor] = filters.field("actor");
+  const [date, setDate] = filters.field("date");
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [locationState, setLocationState] =
     useState<LocationState>("requesting");
 
@@ -87,7 +90,6 @@ export default function ActivityLogs() {
   );
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => setPage(1), [query, action, actor, date, pageSize]);
 
   const locationCopy =
     locationState === "granted"
@@ -160,6 +162,7 @@ export default function ActivityLogs() {
             {t("logs.count", { count: filtered.length })}
           </span>
         </div>
+        <FilterTools filters={filters} />
         <div className="table-wrap">
           {loading ? (
             <div className="loading-state">{t("logs.loading")}</div>
@@ -240,6 +243,7 @@ export default function ActivityLogs() {
           )}
         </div>
         <Pagination
+          total={filtered.length}
           page={page}
           pages={pages}
           pageSize={pageSize}

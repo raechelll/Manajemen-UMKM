@@ -1,4 +1,5 @@
 import sys
+from getpass import getpass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -6,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import select, text
 
 from app.core.database import SessionLocal
+from app.core.config import settings
 from app.core.security import hash_password
 from app.models import Permission, Role, SystemSetting, User
 from app.routers.settings import DEFAULTS
@@ -88,6 +90,7 @@ ROLE_ACCESS = {
 
 
 def seed() -> None:
+    production = settings.app_env == "production"
     with SessionLocal() as db:
         permission_map = {}
         for code, name, group in PERMISSIONS:
@@ -104,14 +107,42 @@ def seed() -> None:
             if not role:
                 description = None if name == "OWNER" else f"Hak akses standar untuk {name.replace('_', ' ').title()}"
                 role = Role(nama_role=name, deskripsi=description)
+                role.permissions = [permission_map[code] for code in codes]
                 db.add(role)
-            elif name == "OWNER":
-                role.deskripsi = None
-            role.permissions = [permission_map[code] for code in codes]
+            elif not production or name == "SUPERADMIN":
+                if name == "OWNER":
+                    role.deskripsi = None
+                role.permissions = [permission_map[code] for code in codes]
             role_map[name] = role
         db.flush()
 
         admin = db.scalar(select(User).where(User.is_superadmin.is_(True)))
+        if production:
+            if admin and admin.deleted_at is not None:
+                raise SystemExit("Superadmin ditandai terhapus. Periksa database sebelum melanjutkan.")
+            email = admin.email if admin else input("Email superadmin: ").strip().lower()
+            if not email or "@" not in email:
+                raise SystemExit("Email superadmin tidak valid.")
+            if not admin and db.scalar(select(User).where(User.email == email)):
+                raise SystemExit("Email sudah digunakan.")
+            print(f"Menetapkan kata sandi superadmin untuk {email}.")
+            password = getpass("Kata sandi baru (minimal 16 karakter): ")
+            if len(password) < 16 or password != getpass("Ulangi kata sandi: "):
+                raise SystemExit("Kata sandi terlalu pendek atau tidak cocok.")
+            if not admin:
+                admin = User(nama="Superadmin SIMPAS", email=email, role=role_map["SUPERADMIN"])
+                db.add(admin)
+            admin.password_hash = hash_password(password)
+            admin.status_aktif = True
+            admin.is_superadmin = True
+            admin.is_demo = False
+            for key, value in DEFAULTS.items():
+                if not db.get(SystemSetting, key):
+                    db.add(SystemSetting(kunci=key, nilai=value))
+            db.commit()
+            print("Superadmin dan konfigurasi dasar server siap.")
+            return
+
         if not admin:
             admin = db.scalar(select(User).where(User.email == "admin@iotumkm.local"))
         if not admin:
@@ -122,6 +153,7 @@ def seed() -> None:
                 role=role_map["SUPERADMIN"],
                 status_aktif=True,
                 is_superadmin=True,
+                is_demo=True,
             )
             db.add(admin)
         else:
@@ -139,7 +171,7 @@ def seed() -> None:
         ]
         for name, email, role_name in demo_users:
             if not db.scalar(select(User).where(User.email == email)):
-                db.add(User(nama=name, email=email, password_hash=hash_password("demo1234"), role=role_map[role_name], status_aktif=True))
+                db.add(User(nama=name, email=email, password_hash=hash_password("demo1234"), role=role_map[role_name], status_aktif=True, is_demo=True))
         for key, value in DEFAULTS.items():
             if not db.get(SystemSetting, key):
                 db.add(SystemSetting(kunci=key, nilai=value))

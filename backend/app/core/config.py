@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 480
     frontend_url: str = "http://localhost:3000"
     app_env: str = "development"
+    enable_demo_login: bool = False
     mqtt_host: str = "mqtt"
     mqtt_port: int = 1883
     mqtt_username: str | None = None

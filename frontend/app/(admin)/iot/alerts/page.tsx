@@ -1,5 +1,8 @@
 "use client";
 
+import { DatePresets } from "@/components/DatePresets";
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useState } from "react";
 import { FilterField } from "@/components/FilterField";
 import { Icon } from "@/components/Icons";
@@ -30,7 +33,7 @@ type Alert = {
   ditangani_pada: string | null;
 };
 type Warehouse = { id_gudang: number; nama_gudang: string };
-type Page<T> = { items: T[]; total_pages: number };
+type Page<T> = { items: T[]; total_pages: number; total: number };
 
 export default function AlertsPage() {
   const { t, formatDate, formatNumber } = useI18n();
@@ -40,19 +43,24 @@ export default function AlertsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const [warehouse, setWarehouse] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", status: "", warehouse: "", dateFrom: "", dateTo: "", page: 1, pageSize: 10 });
+  const [query, setQuery] = filters.field("query");
+  const [status, setStatus] = filters.field("status");
+  const [warehouse, setWarehouse] = filters.field("warehouse");
+  const [dateFrom, setDateFrom] = filters.field("dateFrom");
+  const [dateTo, setDateTo] = filters.field("dateTo");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
+  const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<Alert | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [form, setForm] = useState({ status: "BARU", catatan: "" });
 
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
   async function load() {
+    if (!filters.ready || (dateFrom && dateTo && dateFrom > dateTo)) { setLoading(false); return; }
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
@@ -65,15 +73,18 @@ export default function AlertsPage() {
       if (warehouse) params.set("warehouse_id", warehouse);
       if (dateFrom) params.set("date_from", `${dateFrom}T00:00:00+07:00`);
       if (dateTo) params.set("date_to", `${dateTo}T23:59:59+07:00`);
-      const data = await api<Page<Alert>>(`/iot/alerts?${params}`);
+      const data = await api<Page<Alert>>(`/iot/alerts?${params}`, { signal: request.signal });
+      if (!request.current()) return;
       setRows(data.items);
       setPages(data.total_pages);
+      setTotal(data.total);
     } catch (reason) {
+      if (!request.current()) return;
       setError(
         reason instanceof Error ? reason.message : t("iot.alertsLoadError"),
       );
     } finally {
-      setLoading(false);
+      if (request.current()) setLoading(false);
     }
   }
   useEffect(() => {
@@ -81,7 +92,7 @@ export default function AlertsPage() {
       .then(([warehouseData, user]) => {
         setWarehouses(warehouseData);
         setCanWrite(
-          ["ADMIN", "SUPERADMIN"].includes(user.role.nama_role) ||
+          user.is_superadmin ||
             user.role.permissions.some((item) => item.kode === "iot.update"),
         );
       })
@@ -90,11 +101,7 @@ export default function AlertsPage() {
   useEffect(() => {
     const timer = window.setTimeout(load, 250);
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, status, warehouse, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(
-    () => setPage(1),
-    [query, status, warehouse, dateFrom, dateTo, pageSize],
-  );
+  }, [filters.ready, page, pageSize, query, status, warehouse, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
   function open(item: Alert) {
     setSelected(item);
     setForm({ status: item.status, catatan: item.catatan ?? "" });
@@ -177,7 +184,8 @@ export default function AlertsPage() {
             <input
               className="input"
               type="date"
-              value={dateFrom}
+              max={dateTo || undefined}
+                value={dateFrom}
               onChange={(event) => setDateFrom(event.target.value)}
             />
           </FilterField>
@@ -185,11 +193,14 @@ export default function AlertsPage() {
             <input
               className="input"
               type="date"
-              value={dateTo}
+              min={dateFrom || undefined}
+                value={dateTo}
               onChange={(event) => setDateTo(event.target.value)}
             />
           </FilterField>
         </div>
+        <DatePresets onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} />
+        <FilterTools filters={filters} displayValues={{ warehouse: warehouses.find((item) => String(item.id_gudang) === warehouse)?.nama_gudang }} />
         {error && !selected ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -266,6 +277,7 @@ export default function AlertsPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

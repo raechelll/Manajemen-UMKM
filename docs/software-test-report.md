@@ -1,67 +1,65 @@
 # Laporan Pengujian Software SIMPAS UMKM
 
-## Identitas run
+## Run terbaru
 
-| Field | Nilai |
-|---|---|
-| Tanggal | 11 Oktober 2026 |
-| Database isolasi | `iotumkm_validation_release_20261011_v4` |
-| Migration | `20261011_16 (head)` |
-| Python / FastAPI | 3.14.8 / 0.143.0 |
-| PostgreSQL | 17.11 |
-| Node.js / Next.js | 22.23.3 / 16.3.8 |
-| scikit-learn / statsmodels | 1.9.1 / 0.15.0 |
-| Evidence mesin | `backend/test-results/acceptance-junit.xml` |
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Tanggal | 29 November 2026 |
+| Database isolasi | iotumkm_validation_hardening_20261129213400 |
+| Migrasi terbaru | 20261129_19 |
+| Unit dan integration test | 34 lulus, 0 gagal, 0 dilewati; 26,13 detik |
+| Evidence mesin | backend/test-results/filter-ui-junit.xml |
+| TypeScript | npx tsc --noEmit --incremental false lulus |
+| Build produksi | Dockerfile.server / Next.js optimized build lulus |
+| Localhost | /health, /iot/devices, /settings/notification-deliveries dan /login HTTP 200 |
+| Backup sebelum migrasi lokal | before-hardening-20261129-143708-199601.postgresql.sql |
+| Pengiriman email lokal | Belum diaktifkan; tidak ada job atau email operasional yang dikirim |
 
-## Hasil otomatis
+## Cakupan yang diuji
 
-| Pemeriksaan | Hasil | Status |
-|---|---|---|
-| Pytest unit + integration + restore nyata | 19 passed, 0 failed, 0 error, 0 skipped; 14.767 detik | PASS |
-| Python compile (`app`, `tests`, `scripts`) | Exit code 0 | PASS |
-| TypeScript `tsc --noEmit` | Exit code 0 | PASS |
-| Next.js optimized production build | 33/33 route generated, compiled successfully | PASS |
-| Clean database migration | 34 public tables; revision `20261011_16` | PASS |
-| OpenAPI critical endpoint metadata | Summary dan respons error tersedia | PASS |
-| Docker image build | Backend dan frontend image berhasil dibangun ulang | PASS |
-| API health | `api=up`, `database=up` | PASS |
-| Frontend `/login` | HTTP 200 | PASS |
+- Pembelian, partial receipt, pencegahan over-receive, dan pencatatan stok atomik.
+- Penjualan paralel, pencegahan stok negatif dan penyelesaian transaksi idempoten.
+- Siklus penjualan historis, prediksi, rekomendasi restok, dan draft pembelian.
+- Pencabutan permission ADMIN tanpa login ulang, JWT, serta perlindungan Superadmin.
+- Device ONLINE dari heartbeat/pembacaan IOT, OFFLINE dari LWT dan watchdog.
+- Pesan retained dan simulasi tidak memperbarui kehadiran perangkat.
+- Perangkat NONAKTIF tetap nonaktif saat pesan masuk, dan formulir tidak dapat memalsukan ONLINE.
+- Duplikasi pesan MQTT, nilai/error sensor, rentang valid, dan waktu kejadian.
+- Notifikasi stok dan ringkasan dideduplikasi, toggle dihormati, hanya alert IOT masuk antrean email.
+- Keberhasilan dan kegagalan SMTP diuji melalui pengganti layanan SMTP, maksimal tiga percobaan dengan jeda lima menit.
+- Perbandingan model dengan rata-rata tujuh hari memakai bagian training dari masing-masing fold; data testing tidak ikut menghitung pembanding.
+- Penghapusan permanen historis, restore konflik unik, audit log, serta backup-modify-restore pada database isolasi.
 
-## Cakupan risiko utama
+## Perilaku yang berubah
 
-- E2E supplier → PO → receipt → stock in → sale → stock out → prediction →
-  restock → draft purchase.
-- Partial receipt, over-receive, receipt paralel, sale paralel, dan retry aksi.
-- Linear Regression, Random Forest, ARIMA, chronological split, metric, dan
-  model comparison pada produk/periode sama.
-- MQTT duplicate, out-of-order event time, ERROR/NULL, out-of-range, unknown
-  device/sensor, sensor-temperature 9999, humidity -20/200, weight negatif,
-  NaN/null, serta malformed payload. Duplicate alert juga diverifikasi tetap satu.
-- RBAC API langsung; JWT invalid/expired; logout; user disabled/deleted; role berubah.
-- Permanent delete product/supplier/warehouse historis; restore unique conflict.
-- Backup failure audit dan round-trip backup-modify-restore pada database isolasi.
-- Audit action coverage dan pemeriksaan tidak adanya password/token pada detail log.
+- Izin role ADMIN sekarang mengikuti permission yang tersimpan pada seluruh komponen frontend yang sebelumnya melewati pengecekan tersebut.
+- Daftar perangkat diperbarui setiap 15 detik dan saat window kembali aktif. Polling berhenti saat modal terbuka.
+- Status perangkat pada formulir menjadi aktif/nonaktif. ONLINE/OFFLINE ditentukan komunikasi IoT.
+- Pengaturan Notifikasi menyediakan pengiriman otomatis yang perlu diaktifkan, dengan penerima Email dukungan, status SMTP, dan riwayat 30 pengiriman terakhir.
+- Stok menipis/habis dikirim paling sering satu kali per produk/gudang per hari, alert IoT baru satu kali per kejadian, dan ringkasan satu kali pada pemeriksaan pertama setiap hari menurut zona waktu aplikasi.
+- SMTP harus diisi sebelum email nyata bisa dikirim. Riwayat gagal menunjukkan penyebab umum dan jumlah percobaan.
+- Evaluasi pembanding tersedia pada hasil prediksi yang dijalankan ulang. Hasil lama tetap dapat dibaca.
+- Respons 409 untuk data penjualan belum cukup tetap berlaku.
+- Filter daftar tersimpan di URL, dapat dihapus satu per satu atau direset; perubahan filter kembali ke halaman pertama.
+- Pilihan periode tersedia pada penjualan, pergerakan stok, alert IoT, dan laporan. Rentang terbalik ditolak backend dan ditandai pada UI.
+- Pengurutan produk, pembelian, penjualan, persediaan, serta laporan dilakukan sebelum pagination; ekspor laporan mengikuti pengurutan yang sama.
+- Permintaan daftar lama dibatalkan atau diabaikan agar tidak menimpa hasil pencarian terbaru.
+- Modal mendukung fokus awal, Tab/Shift+Tab, Escape, dan pengembalian fokus. Pagination menampilkan rentang dan jumlah data.
 
-## Warning non-gagal
+## Verifikasi browser filter
 
-1. `StarletteDeprecationWarning`: adapter `fastapi.testclient` saat ini memakai
-   integrasi httpx lama. Ini berasal dari dependency dan tidak mengubah assertion.
-2. Dua `ConvergenceWarning` statsmodels terjadi ketika ARIMA dilatih pada dataset
-   acceptance sintetis kecil. Proses tidak crash dan perbandingan tiga model
-   tetap diuji. Pada data nyata, warning ini harus dipantau bersama kualitas data
-   dan bukan ditafsirkan sebagai akurasi fisik/bisnis.
-3. Script `npm run lint` belum operasional karena package `eslint` tidak ada pada
-   dependency project. TypeScript dan production build tetap PASS. Lint dicatat
-   sebagai pekerjaan engineering terpisah, bukan disamarkan sebagai PASS.
+- Chrome headless pada localhost: pencarian produk bertahan setelah reload dan reset membersihkan parameter URL.
+- Modal produk diuji dengan 25 Tab, empat Shift+Tab, Escape, fokus kembali ke pemicu, serta pelepasan kunci scroll.
+- Penjualan diuji pada viewport desktop 1440 px, tablet 900 px, dan ponsel 390 px tanpa overflow halaman.
+- Laporan diuji untuk tanggal terbalik, preset tujuh hari, URL setelah reload, dan tampilan ponsel.
+- Kontrol filter diverifikasi pada persediaan, pergerakan, perbandingan IoT, penyesuaian, penerimaan, pembelian, pengguna, supplier, log aktivitas, perangkat, sensor, dan kategori.
+- Tidak ada error JavaScript halaman yang tertangkap pada alur tersebut. Screenshot tersimpan di backend/test-results/ui-filters/.
 
-## Pengujian yang belum dilakukan
+## Batas verifikasi
 
-| Area | Status | Alasan |
-|---|---|---|
-| Regression visual formal 33 route pada desktop/tablet/mobile | NOT_RUN | Belum dibuat suite screenshot terotomasi |
-| UAT responden Owner/Admin/Petugas Gudang | NOT_RUN | Belum ada responden UMKM nyata |
-| SUS | NOT_RUN | Belum ada responden nyata |
-| SHT31/HX711/load cell, tare, 1 kg, drift, Wi-Fi, power-cycle | PENDING_HARDWARE | Hardware fisik belum tersedia |
-
-Tidak ada hasil hardware atau UAT yang diklaim lulus pada laporan ini.
-
+- Dua peringatan konvergensi ARIMA muncul pada data pengujian. Tidak ada test gagal.
+- Data transaksi pengujian bersifat sintetis di database isolasi. Database operasional localhost saat diperiksa baru memiliki satu hari penjualan selesai; validasi akurasi bisnis nyata masih membutuhkan histori yang cukup.
+- Uji fisik cabut/colok ESP32, Wi-Fi, kalibrasi beban, dan drift sensor belum dilakukan pada run ini.
+- Pengiriman ke mailbox nyata, audit visual seluruh alur aplikasi, UAT UMKM, dan SUS belum dijalankan. QA browser di atas terbatas pada filter dan modal.
+- Tidak ada perubahan yang dipasang ke server publik pada run ini.
+- Skrip lint belum dijalankan karena ESLint belum menjadi dependency proyek.

@@ -40,13 +40,15 @@ export default function DevicesPage() {
         },
         {
           key: "status",
-          label: t("common.status"),
+          label: t("iot.deviceEnabled"),
           type: "select",
           required: true,
           defaultValue: "OFFLINE",
-          options: ["ONLINE", "OFFLINE", "GANGGUAN", "NONAKTIF"].map(
-            (value) => ({ value, label: t(`iot.deviceStatus.${value}`) }),
-          ),
+          normalizeValue: (value) => value === "NONAKTIF" ? "NONAKTIF" : "OFFLINE",
+          options: [
+            { value: "OFFLINE", label: t("iot.autoConnectionStatus") },
+            { value: "NONAKTIF", label: t("iot.deviceStatus.NONAKTIF") },
+          ],
         },
       ]}
       columns={[
@@ -76,6 +78,13 @@ export default function DevicesPage() {
           ),
         },
         { key: "jumlah_sensor", label: t("iot.sensorCount") },
+        {
+          key: "waktu_terakhir_online",
+          label: t("iot.lastConnected"),
+          render: (row) => row.waktu_terakhir_online
+            ? formatDate(String(row.waktu_terakhir_online), { dateStyle: "medium", timeStyle: "medium" })
+            : t("iot.neverConnected"),
+        },
         {
           key: "firmware_version",
           label: t("iot.firmwareVersion"),

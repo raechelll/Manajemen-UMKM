@@ -1,3 +1,4 @@
+from app.routers.listing import sort_order, validate_date_range
 from datetime import date
 from math import ceil
 
@@ -78,9 +79,15 @@ def replace_purchase_items(item_id: int, payload: PurchaseIn, db: Session) -> No
 def purchases(
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), search: str = "",
     status: str | None = None, supplier_id: int | None = None, warehouse_id: int | None = None,
-    date_from: date | None = None, date_to: date | None = None,
+    date_from: date | None = None, date_to: date | None = None, sort: str = "",
     db: Session = Depends(get_db), _: User = Depends(require_permission("purchases.read")),
 ):
+    validate_date_range(date_from, date_to)
+    order = sort_order(sort, {
+        "date_asc": "p.tanggal_pembelian ASC,p.id_pembelian ASC",
+        "date_desc": "p.tanggal_pembelian DESC,p.id_pembelian DESC",
+        "total_desc": "total DESC,p.id_pembelian DESC",
+    }, "p.tanggal_pembelian DESC,p.id_pembelian DESC")
     conditions = ["1=1"]
     params: dict = {"limit": page_size, "offset": (page - 1) * page_size}
     if search:
@@ -104,7 +111,7 @@ def purchases(
         FROM pembelian p JOIN supplier s ON s.id_supplier=p.id_supplier JOIN gudang g ON g.id_gudang=p.id_gudang
         JOIN pengguna u ON u.id_pengguna=p.id_pengguna LEFT JOIN detail_pembelian d ON d.id_pembelian=p.id_pembelian
         WHERE {where} GROUP BY p.id_pembelian,s.id_supplier,g.id_gudang,u.id_pengguna
-        ORDER BY p.tanggal_pembelian DESC,p.id_pembelian DESC LIMIT :limit OFFSET :offset
+        ORDER BY {order} LIMIT :limit OFFSET :offset
     """), params).mappings().all()
     return {"items": rows, "page": page, "page_size": page_size, "total": total, "total_pages": ceil(total / page_size) if total else 0}
 

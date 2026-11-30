@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { Modal } from "@/components/Modal";
@@ -93,12 +95,14 @@ export default function PurchasesPage() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const [supplierFilter, setSupplierFilter] = useState("");
-  const [warehouseFilter, setWarehouseFilter] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", status: "", supplierFilter: "", warehouseFilter: "", page: 1, pageSize: 10, sort: "" });
+  const [sort] = filters.field("sort");
+  const [query, setQuery] = filters.field("query");
+  const [status, setStatus] = filters.field("status");
+  const [supplierFilter, setSupplierFilter] = filters.field("supplierFilter");
+  const [warehouseFilter, setWarehouseFilter] = filters.field("warehouseFilter");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<PurchaseDetail | null>(null);
@@ -116,7 +120,11 @@ export default function PurchasesPage() {
   const openedFromLink = useRef(false);
   const can = (code: string) => permissions.has("*") || permissions.has(code);
 
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
@@ -125,18 +133,24 @@ export default function PurchasesPage() {
         page_size: String(pageSize),
         search: query,
       });
+      if (sort) params.set("sort", sort);
       if (status) params.set("status", status);
       if (supplierFilter) params.set("supplier_id", supplierFilter);
       if (warehouseFilter) params.set("warehouse_id", warehouseFilter);
-      const result = await api<Page<PurchaseSummary>>(`/purchases?${params}`);
+      const result = await api<Page<PurchaseSummary>>(`/purchases?${params}`, { signal: request.signal });
+      if (!request.current()) return;
       setRows(result.items);
+      if (!request.current()) return;
       setTotal(result.total);
+      if (!request.current()) return;
       setPages(result.total_pages);
     } catch (reason) {
+      if (!request.current()) return;
       setError(
         reason instanceof Error ? reason.message : t("common.loadFailed"),
       );
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
@@ -150,7 +164,7 @@ export default function PurchasesPage() {
         setSuppliers(supplierData.items);
         setWarehouses(warehouseData);
         setPermissions(
-          ["ADMIN", "SUPERADMIN"].includes(user.role.nama_role)
+          user.is_superadmin
             ? new Set(["*"])
             : new Set(
                 user.role.permissions.map((permission) => permission.kode),
@@ -168,11 +182,7 @@ export default function PurchasesPage() {
   useEffect(() => {
     const timer = window.setTimeout(load, 300);
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, status, supplierFilter, warehouseFilter]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(
-    () => setPage(1),
-    [pageSize, query, status, supplierFilter, warehouseFilter],
-  );
+  }, [page, pageSize, query, status, supplierFilter, warehouseFilter, filters.ready, sort]); // eslint-disable-line react-hooks/exhaustive-deps
   function notify(message: string) {
     setToast(message);
     window.setTimeout(() => setToast(""), 3000);
@@ -540,6 +550,7 @@ export default function PurchasesPage() {
           </FilterField>
           <span className="badge blue">{total} PO</span>
         </div>
+        <FilterTools filters={filters} displayValues={{ supplierFilter: suppliers.find((item) => String(item.id_supplier) === supplierFilter)?.nama, warehouseFilter: warehouses.find((item) => String(item.id_gudang) === warehouseFilter)?.nama_gudang }} sortOptions={[{ value: "date_desc", label: t("filters.newest") }, { value: "date_asc", label: t("filters.oldest") }, { value: "total_desc", label: t("filters.totalDesc") }]} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -636,6 +647,7 @@ export default function PurchasesPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

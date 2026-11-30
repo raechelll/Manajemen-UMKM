@@ -1,4 +1,6 @@
 "use client";
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { FilterField } from "@/components/FilterField";
@@ -18,6 +20,7 @@ type DeletedUser = {
 };
 type Counts = { active_count: number; deleted_count: number };
 type Page<T> = { items: T[]; total: number; total_pages: number };
+type RoleOption = Pick<Role, "id_role" | "nama_role">;
 type Mode =
   | "edit"
   | "create"
@@ -31,11 +34,14 @@ export default function Users() {
   const { t, formatDate } = useI18n();
   const [users, setUsers] = useState<User[]>([]);
   const [deleted, setDeleted] = useState<DeletedUser[]>([]);
-  const [roles, setRoles] = useState<Role[]>([]);
+  const [roles, setRoles] = useState<RoleOption[]>([]);
+  const [deletedTotal, setDeletedTotal] = useState(0);
+  const [deletedPages, setDeletedPages] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const filters = useListFilters({ query: "", roleFilter: "", statusFilter: "", tab: "active", page: 1, pageSize: 10 });
+  const [query, setQuery] = filters.field("query");
+  const [roleFilter, setRoleFilter] = filters.field("roleFilter");
+  const [statusFilter, setStatusFilter] = filters.field("statusFilter");
   const [selected, setSelected] = useState<User | null>(null);
   const [selectedDeleted, setSelectedDeleted] = useState<DeletedUser | null>(
     null,
@@ -50,47 +56,63 @@ export default function Users() {
     status_aktif: true,
     password: "",
   });
-  const [tab, setTab] = useState<"active" | "deleted">("active");
+  const [tab, setTab] = filters.field("tab");
   const [counts, setCounts] = useState<Counts>({
     active_count: 0,
     deleted_count: 0,
   });
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [admin, setAdmin] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const canUpdate = admin || permissions.has("users.update"),
     canReset = admin || permissions.has("users.reset_password"),
     canReadDeleted = admin || permissions.has("users.deleted.read"),
     canRestore = admin || permissions.has("users.deleted.restore"),
     canPermanent = admin || permissions.has("users.deleted.delete");
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
       const [r, c] = await Promise.all([
-        api<Role[]>("/roles"),
-        api<Counts>("/users/counts"),
+        api<RoleOption[]>("/users/options", { signal: request.signal }),
+        api<Counts>("/users/counts", { signal: request.signal }),
       ]);
+      if (!request.current()) return;
       setRoles(r);
+      if (!request.current()) return;
       setCounts(c);
-      if (tab === "active") setUsers(await api<User[]>("/users"));
+      if (tab === "active") {
+        const activeUsers = await api<User[]>("/users", { signal: request.signal });
+        if (!request.current()) return;
+        setUsers(activeUsers);
+      }
       else {
-        const page = await api<Page<DeletedUser>>(
-          `/users/deleted?page_size=100&search=${encodeURIComponent(query)}`,
-        );
-        setDeleted(page.items);
+        const params = new URLSearchParams({ page: String(page), page_size: String(pageSize), search: query });
+        if (roleFilter) params.set("role_id", roleFilter);
+        if (statusFilter) params.set("is_active", statusFilter);
+        const result = await api<Page<DeletedUser>>(`/users/deleted?${params}`, { signal: request.signal });
+        if (!request.current()) return;
+        setDeleted(result.items);
+        setDeletedTotal(result.total);
+        setDeletedPages(result.total_pages);
       }
     } catch (e) {
+      if (!request.current()) return;
       setError(e instanceof Error ? e.message : t("common.loadFailed"));
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
   useEffect(() => {
     api<User>("/auth/me")
       .then((u) => {
-        setAdmin(["ADMIN", "SUPERADMIN"].includes(u.role.nama_role));
+        setAdmin(u.is_superadmin);
         setPermissions(new Set(u.role.permissions.map((p) => p.kode)));
       })
       .catch(() => null);
@@ -98,10 +120,10 @@ export default function Users() {
   useEffect(() => {
     const timer = setTimeout(load, tab === "deleted" ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [tab, query]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab, query, roleFilter, statusFilter, page, pageSize, filters.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (tab === "deleted" && !canReadDeleted) setTab("active");
-  }, [tab, canReadDeleted]);
+    if (tab === "deleted" && !canReadDeleted && !loading) setTab("active");
+  }, [tab, canReadDeleted, loading]);
   const filtered = useMemo(
     () =>
       users.filter((u) => {
@@ -133,16 +155,9 @@ export default function Users() {
     [deleted, query, roleFilter, roles],
   );
   const sourceRows = tab === "active" ? filtered : filteredDeleted;
-  const pages = Math.max(1, Math.ceil(sourceRows.length / pageSize));
+  const pages = tab === "active" ? Math.max(1, Math.ceil(sourceRows.length / pageSize)) : deletedPages;
   const visibleActive = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const visibleDeleted = filteredDeleted.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
-  );
-  useEffect(
-    () => setPage(1),
-    [tab, query, roleFilter, statusFilter, pageSize],
-  );
+  const visibleDeleted = filteredDeleted;
   function open(user: User) {
     setSelected(user);
     setMode("edit");
@@ -334,6 +349,7 @@ export default function Users() {
             </FilterField>
           </div>
         </div>
+        <FilterTools filters={filters} displayValues={{ roleFilter: roles.find((item) => String(item.id_role) === roleFilter)?.nama_role }} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -458,6 +474,7 @@ export default function Users() {
           )}
         </div>
         <Pagination
+          total={tab === "active" ? sourceRows.length : deletedTotal}
           page={page}
           pages={pages}
           pageSize={pageSize}

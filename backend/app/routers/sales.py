@@ -1,3 +1,4 @@
+from app.routers.listing import sort_order, validate_date_range
 from datetime import date
 from math import ceil
 
@@ -116,9 +117,16 @@ def sales(
     warehouse_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    sort: str = "",
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("sales.read")),
 ):
+    validate_date_range(date_from, date_to)
+    order = sort_order(sort, {
+        "date_asc": "s.tanggal_penjualan ASC,s.id_penjualan ASC",
+        "date_desc": "s.tanggal_penjualan DESC,s.id_penjualan DESC",
+        "total_desc": "total DESC,s.id_penjualan DESC",
+    }, "s.tanggal_penjualan DESC,s.id_penjualan DESC")
     conditions = ["1=1"]
     params: dict = {"limit": page_size, "offset": (page - 1) * page_size}
     if search:
@@ -165,7 +173,7 @@ def sales(
                    COALESCE(SUM(d.jumlah*d.harga_satuan),0) total
             {joins} WHERE {where}
             GROUP BY s.id_penjualan,c.id_pelanggan,g.id_gudang,u.id_pengguna
-            ORDER BY s.tanggal_penjualan DESC,s.id_penjualan DESC
+            ORDER BY {order}
             LIMIT :limit OFFSET :offset
             """
         ),

@@ -1,3 +1,4 @@
+from app.routers.listing import validate_date_range
 from datetime import datetime, timezone
 from math import ceil
 
@@ -156,7 +157,7 @@ def create_device(
             "code": payload.kode_perangkat.strip().upper(),
             "name": payload.nama_perangkat.strip(),
             "kind": payload.tipe_perangkat,
-            "status": payload.status,
+            "status": "NONAKTIF" if payload.status == "NONAKTIF" else "OFFLINE",
         },
     ).scalar_one()
     write_activity(
@@ -195,8 +196,11 @@ def update_device(
     db.execute(
         text(
             """
-            UPDATE perangkat_iot SET id_gudang=:warehouse,kode_perangkat=:code,
-              nama_perangkat=:name,tipe_perangkat=:kind,status=:status
+            UPDATE perangkat_iot SET id_gudang=:warehouse,kode_perangkat=CAST(:code AS varchar),
+              nama_perangkat=:name,tipe_perangkat=:kind,
+              status=CASE WHEN :status='NONAKTIF' THEN 'NONAKTIF'
+                          WHEN status='NONAKTIF' OR kode_perangkat<>CAST(:code AS varchar) THEN 'OFFLINE'
+                          ELSE status END
             WHERE id_perangkat=:id
             """
         ),
@@ -266,7 +270,7 @@ def restore_device(
         raise HTTPException(404, "Perangkat terhapus tidak ditemukan")
     db.execute(
         text(
-            "UPDATE perangkat_iot SET deleted_at=NULL,deleted_by=NULL WHERE id_perangkat=:id"
+            "UPDATE perangkat_iot SET deleted_at=NULL,deleted_by=NULL,status=CASE WHEN status='NONAKTIF' THEN 'NONAKTIF' ELSE 'OFFLINE' END WHERE id_perangkat=:id"
         ),
         {"id": item_id},
     )
@@ -825,6 +829,7 @@ def alerts(
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("iot.read")),
 ):
+    validate_date_range(date_from, date_to)
     conditions = ["1=1"]
     params: dict = {"limit": page_size, "offset": (page - 1) * page_size}
     if search:

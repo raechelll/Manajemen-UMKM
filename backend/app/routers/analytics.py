@@ -293,7 +293,7 @@ def results(product_id: int | None = None, model_id: int | None = None, db: Sess
     groups: dict[tuple, list[dict]] = {}
     for row in result:
         row["is_best_model"] = False
-        groups.setdefault((row["id_produk"], row["data_mulai"], row["data_sampai"]), []).append(row)
+        groups.setdefault((row["id_produk"], row["data_mulai"], row["data_sampai"], row["horizon_hari"]), []).append(row)
     for candidates in groups.values():
         if len({item["algoritma"] for item in candidates}) < 2:
             continue

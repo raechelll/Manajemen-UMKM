@@ -1,11 +1,15 @@
 "use client";
 
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "./FilterTools";
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { Icon } from "./Icons";
 import { Modal } from "./Modal";
+import { Pagination } from "./Pagination";
+import { useLatestRequest } from "@/lib/useListFilters";
 import { FilterField } from "./FilterField";
 
 type Row = Record<string, unknown>;
@@ -58,16 +62,17 @@ export function MasterCrudPage({
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", page: 1, pageSize: 10, tab: "active" });
+  const [query, setQuery] = filters.field("query");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(0);
   const [counts, setCounts] = useState<Counts>({
     active_count: 0,
     deleted_count: 0,
   });
-  const [tab, setTab] = useState<"active" | "deleted">("active");
+  const [tab, setTab] = filters.field("tab");
   const [selected, setSelected] = useState<Row | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -81,7 +86,10 @@ export function MasterCrudPage({
   const canPermanentDelete =
     isAdmin || permissions.has(`${resource}.deleted.delete`);
 
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
@@ -93,9 +101,10 @@ export function MasterCrudPage({
         tab === "deleted"
           ? `${endpoint}/deleted${suffix}`
           : `${endpoint}${suffix}`;
-      const result = await api<Row[] | PageResult>(path);
+      const result = await api<Row[] | PageResult>(path, { signal: request.signal });
       if (Array.isArray(result)) {
-        setRows(result);
+        if (!request.current()) return;
+      setRows(result);
         setTotal(result.length);
         setPages(result.length ? 1 : 0);
       } else {
@@ -103,18 +112,19 @@ export function MasterCrudPage({
         setTotal(result.total);
         setPages(result.total_pages);
       }
-      setCounts(await api<Counts>(`${endpoint}/counts`));
+      setCounts(await api<Counts>(`${endpoint}/counts`, { signal: request.signal }));
     } catch (reason) {
+      if (!request.current()) return;
       setError(reason instanceof Error ? reason.message : t("common.loadFailed"));
     } finally {
-      setLoading(false);
+      if (request.current()) setLoading(false);
     }
   }
 
   useEffect(() => {
     api<User>("/auth/me")
       .then((user) => {
-        setIsAdmin(["ADMIN", "SUPERADMIN"].includes(user.role.nama_role));
+        setIsAdmin(user.is_superadmin);
         setPermissions(new Set(user.role.permissions.map((item) => item.kode)));
       })
       .catch(() => null);
@@ -125,13 +135,10 @@ export function MasterCrudPage({
       paginated || tab === "deleted" ? 300 : 0,
     );
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, paginated, endpoint, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filters.ready, page, pageSize, query, paginated, endpoint, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    setPage(1);
-  }, [query, tab, pageSize]);
-  useEffect(() => {
-    if (tab === "deleted" && !canReadDeleted) setTab("active");
-  }, [tab, canReadDeleted]);
+    if (tab === "deleted" && !canReadDeleted && !loading) setTab("active");
+  }, [tab, canReadDeleted, loading]);
 
   const filteredRows = useMemo(
     () =>
@@ -313,6 +320,7 @@ export function MasterCrudPage({
             </div>
           </FilterField>
         </div>
+        <FilterTools filters={filters} />
         {error && !mode ? (
           <div className="error-box table-error">
             {error}
@@ -432,40 +440,9 @@ export function MasterCrudPage({
             </table>
           )}
         </div>
-        <div className="pagination">
-          <label className="page-size">
-            {t("common.show")}{" "}
-            <select
-              className="input"
-              value={pageSize}
-              onChange={(event) => setPageSize(Number(event.target.value))}
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
-          </label>
-          <span>
-            {t("common.page")} {page} / {Math.max(1, pageCount)}
-          </span>
-          <div>
-            <button
-              className="button button-ghost button-sm"
-              disabled={page <= 1}
-              onClick={() => setPage((value) => value - 1)}
-            >
-              {t("common.previous")}
-            </button>
-            <button
-              className="button button-ghost button-sm"
-              disabled={page >= pageCount}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              {t("common.next")}
-            </button>
-          </div>
-        </div>
+        <Pagination page={page} pages={pageCount} pageSize={pageSize}
+          total={paginated || tab === "deleted" ? total : filteredRows.length}
+          onPage={setPage} onPageSize={setPageSize} />
       </section>
 
       {formModal ? (

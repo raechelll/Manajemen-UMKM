@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FilterField } from "@/components/FilterField";
@@ -61,14 +63,16 @@ export default function IoTStockComparisonPage() {
     warehouses: [],
   });
   const [rows, setRows] = useState<Comparison[]>([]);
-  const [query, setQuery] = useState("");
-  const [product, setProduct] = useState("");
-  const [warehouse, setWarehouse] = useState("");
-  const [status, setStatus] = useState("");
-  const [source, setSource] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", product: "", warehouse: "", status: "", source: "", page: 1, pageSize: 10 });
+  const [query, setQuery] = filters.field("query");
+  const [product, setProduct] = filters.field("product");
+  const [warehouse, setWarehouse] = filters.field("warehouse");
+  const [status, setStatus] = filters.field("status");
+  const [source, setSource] = filters.field("source");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Comparison | null>(null);
@@ -86,7 +90,7 @@ export default function IoTStockComparisonPage() {
         setSummary(stats);
         setOptions(filterOptions);
         setCanUpdate(
-          ["ADMIN", "SUPERADMIN"].includes(user.role.nama_role) ||
+          user.is_superadmin ||
             user.role.permissions.some(
               (permission) => permission.kode === "inventory.update",
             ),
@@ -98,7 +102,11 @@ export default function IoTStockComparisonPage() {
         ),
       );
   }, [t]);
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -110,26 +118,28 @@ export default function IoTStockComparisonPage() {
       if (warehouse) params.set("warehouse_id", warehouse);
       if (status) params.set("status", status);
       if (source) params.set("source", source);
-      const result = await api<Page>(`/inventory/iot-comparison?${params}`);
+      const result = await api<Page>(`/inventory/iot-comparison?${params}`, { signal: request.signal });
+      if (!request.current()) return;
       setRows(result.items);
+      if (!request.current()) return;
       setPages(result.total_pages);
+      setTotal(result.total);
+      if (!request.current()) return;
       setError("");
     } catch (reason) {
+      if (!request.current()) return;
       setError(
         reason instanceof Error ? reason.message : t("common.loadFailed"),
       );
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250);
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, product, warehouse, status, source]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(
-    () => setPage(1),
-    [pageSize, query, product, warehouse, status, source],
-  );
+  }, [page, pageSize, query, product, warehouse, status, source, filters.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   function openDetail(row: Comparison) {
     setSelected(row);
     setTolerance(
@@ -278,6 +288,7 @@ export default function IoTStockComparisonPage() {
             </select>
           </FilterField>
         </div>
+        <FilterTools filters={filters} displayValues={{ product: options.products.find((item) => String(item.id_produk) === product)?.nama_produk, warehouse: options.warehouses.find((item) => String(item.id_gudang) === warehouse)?.nama_gudang }} />
         {error && !mode ? (
           <div className="error-box table-error">{error}</div>
         ) : null}
@@ -375,6 +386,7 @@ export default function IoTStockComparisonPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

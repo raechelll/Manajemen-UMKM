@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from email.message import EmailMessage
+from functools import lru_cache
 import smtplib
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.services.email_delivery import send_email as _send_email
 from app.core.security import create_access_token, create_password_reset_token, decode_password_reset_token, hash_password, verify_password
 from app.models import Role, SystemSetting, User
+from app.routers.demo_accounts import DEFAULT_DEMO_PASSWORDS, DEMO_ROLES, demo_login_visible
 from app.routers.dependencies import get_current_user
 from app.routers.helpers import validate_password_policy, write_activity
 from app.schemas.common import ChangePasswordIn, ForgotPasswordIn, LoginIn, PasswordResetIn, ProfileUpdateIn, UserOut
@@ -19,9 +21,46 @@ from app.schemas.common import ChangePasswordIn, ForgotPasswordIn, LoginIn, Pass
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+@lru_cache(maxsize=32)
+def demo_password(is_superadmin: bool, hashed_password: str) -> str | None:
+    password = "admin123" if is_superadmin else "demo1234"
+    return password if verify_password(password, hashed_password) else None
+
+
+@router.get("/demo-accounts")
+def demo_accounts(response: Response, db: Session = Depends(get_db)) -> list[dict[str, str]]:
+    response.headers["Cache-Control"] = "no-store"
+    if not demo_login_visible(db):
+        return []
+
+    development_autofill = settings.app_env == "development" and settings.enable_demo_login
+    query = (
+        select(User.nama, User.email, User.password_hash, User.is_superadmin, Role.nama_role)
+        .join(User.role)
+        .where(User.is_demo.is_(True), User.status_aktif.is_(True), User.deleted_at.is_(None))
+        .order_by(User.is_superadmin.desc(), Role.id_role, User.id_pengguna)
+    )
+    if not development_autofill:
+        query = query.where(User.is_superadmin.is_(False), Role.nama_role.in_(DEMO_ROLES))
+    accounts = []
+    for name, email, hashed_password, is_superadmin, role_name in db.execute(query):
+        password = demo_password(is_superadmin, hashed_password)
+        if password is not None and not development_autofill:
+            continue
+        role_label = role_name.replace("_", " ").title()
+        label = role_label if password is not None else f"{name} · {role_label}"
+        account = {"email": email, "label": label}
+        if development_autofill and password is not None:
+            account["password"] = password
+        accounts.append(account)
+    return accounts
+
+
 @router.post("/login", response_model=UserOut)
 def login(payload: LoginIn, response: Response, request: Request, db: Session = Depends(get_db)):
     user = db.scalar(select(User).options(selectinload(User.role).selectinload(Role.permissions)).where(User.email == payload.email.lower(), User.deleted_at.is_(None)))
+    if settings.app_env == "production" and payload.password in DEFAULT_DEMO_PASSWORDS:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email atau password tidak sesuai")
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email atau password tidak sesuai")
     if not user.status_aktif:
@@ -99,20 +138,6 @@ def change_password(payload: ChangePasswordIn, request: Request, user: User = De
     write_activity(db, user, "CHANGE_PASSWORD", "pengguna", "Mengganti password akun sendiri", request)
     db.commit()
     return {"message": "Password berhasil diperbarui"}
-
-
-def _send_email(recipient: str, subject: str, body: str) -> None:
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = settings.smtp_from_email
-    message["To"] = recipient
-    message.set_content(body)
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
-        if settings.smtp_use_tls:
-            client.starttls()
-        if settings.smtp_username:
-            client.login(settings.smtp_username, settings.smtp_password or "")
-        client.send_message(message)
 
 
 def _send_reset_email(recipient: str, reset_url: str) -> None:

@@ -5,6 +5,9 @@ import { Icon } from "@/components/Icons";
 import { FilePicker } from "@/components/FilePicker";
 import { useI18n } from "@/i18n/I18nProvider";
 import { API_URL, api } from "@/lib/api";
+import type { User } from "@/lib/types";
+import { DemoAccountsSettings } from "@/components/DemoAccountsSettings";
+import { NotificationDeliveries } from "@/components/NotificationDeliveries";
 
 type Settings = {
   site_name: string;
@@ -18,6 +21,7 @@ type Settings = {
   logo_url: string;
   favicon_url: string;
   notification_email_enabled: string;
+  notification_worker_enabled: string;
   notify_low_stock: string;
   notify_iot_alerts: string;
   daily_digest: string;
@@ -30,7 +34,7 @@ type Service = {
   latency_ms: number | null;
 };
 type ServiceStatus = { database: Service; mqtt: Service; checked_at: string };
-type SettingsTab = "identity" | "services" | "notifications" | "security";
+type SettingsTab = "identity" | "services" | "notifications" | "security" | "demo";
 
 const initial: Settings = {
   site_name: "",
@@ -44,6 +48,7 @@ const initial: Settings = {
   logo_url: "",
   favicon_url: "",
   notification_email_enabled: "true",
+  notification_worker_enabled: "false",
   notify_low_stock: "true",
   notify_iot_alerts: "true",
   daily_digest: "false",
@@ -62,6 +67,7 @@ export default function SettingsPage() {
   const [toast, setToast] = useState("");
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
+  const [canManageDemo, setCanManageDemo] = useState(false);
 
   const checkServices = useCallback(async () => {
     setChecking(true);
@@ -83,8 +89,10 @@ export default function SettingsPage() {
     Promise.allSettled([
       api<Settings>("/settings"),
       api<ServiceStatus>("/settings/service-status"),
+      api<User>("/auth/me"),
     ])
-      .then(([settingsResult, servicesResult]) => {
+      .then(([settingsResult, servicesResult, userResult]) => {
+        if (userResult.status === "fulfilled") setCanManageDemo(userResult.value.is_superadmin);
         if (settingsResult.status === "fulfilled")
           setForm(settingsResult.value);
         else
@@ -164,7 +172,7 @@ export default function SettingsPage() {
                 ? t("settings.services")
                 : tab === "notifications"
                   ? t("settings.notifications")
-                  : t("settings.security")}
+                  : tab === "demo" ? t("demo.title") : t("settings.security")}
           </h2>
           <p>
             {tab === "identity"
@@ -173,7 +181,7 @@ export default function SettingsPage() {
                 ? t("settings.servicesDescription")
                 : tab === "notifications"
                   ? "Atur pemberitahuan stok, perangkat IoT, dan ringkasan aktivitas."
-                  : "Atur durasi sesi, standar password, dan audit lokasi."}
+                  : tab === "demo" ? t("demo.description") : "Atur durasi sesi, standar password, dan audit lokasi."}
           </p>
         </div>
       </div>
@@ -203,9 +211,14 @@ export default function SettingsPage() {
           >
             <Icon name="shield" /> <span>{t("settings.security")}</span>
           </button>
+          {canManageDemo && (
+            <button className={tab === "demo" ? "active" : ""} onClick={() => setTab("demo")}>
+              <Icon name="users" /> <span>{t("demo.title")}</span>
+            </button>
+          )}
         </aside>
 
-        {tab === "identity" ? (
+        {tab === "demo" ? <DemoAccountsSettings /> : tab === "identity" ? (
           <form className="panel settings-form" onSubmit={save}>
             {loading ? (
               <div className="loading-state">{t("settings.loading")}</div>
@@ -415,6 +428,12 @@ export default function SettingsPage() {
                 {tab === "notifications" ? (
                   <div className="settings-toggle-list">
                     <SettingToggle
+                      title={t("notifications.activate")}
+                      description={t("notifications.activateHelp")}
+                      checked={form.notification_worker_enabled === "true"}
+                      onChange={(checked) => setForm({ ...form, notification_worker_enabled: String(checked) })}
+                    />
+                    <SettingToggle
                       title={t("settings.emailNotifications")}
                       description={t("settings.emailNotificationsHint")}
                       checked={form.notification_email_enabled === "true"}
@@ -449,6 +468,7 @@ export default function SettingsPage() {
                         setForm({ ...form, daily_digest: String(checked) })
                       }
                     />
+                    <NotificationDeliveries />
                   </div>
                 ) : (
                   <>

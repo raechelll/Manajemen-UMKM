@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters, useLatestRequest } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { FormEvent, useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { Modal } from "@/components/Modal";
@@ -56,19 +58,21 @@ export default function ProductsPage() {
   const [toast, setToast] = useState("");
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [admin, setAdmin] = useState(false);
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
-  const [kind, setKind] = useState("");
-  const [active, setActive] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", category: "", kind: "", active: "", page: 1, pageSize: 10, tab: "active", sort: "" });
+  const [sort] = filters.field("sort");
+  const [query, setQuery] = filters.field("query");
+  const [category, setCategory] = filters.field("category");
+  const [kind, setKind] = filters.field("kind");
+  const [active, setActive] = filters.field("active");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Counts>({
     active_count: 0,
     deleted_count: 0,
   });
-  const [tab, setTab] = useState<"active" | "deleted">("active");
+  const [tab, setTab] = filters.field("tab");
   const [selected, setSelected] = useState<Product | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [form, setForm] = useState(emptyForm);
@@ -77,7 +81,11 @@ export default function ProductsPage() {
   const canRestore = admin || permissions.has("products.deleted.restore");
   const canPermanent = admin || permissions.has("products.deleted.delete");
 
+  const latestRequest = useLatestRequest(JSON.stringify(filters.values));
+
   async function load() {
+    if (!filters.ready) return;
+    const request = latestRequest.start();
     setLoading(true);
     setError("");
     try {
@@ -86,24 +94,30 @@ export default function ProductsPage() {
         page_size: String(pageSize),
         search: query,
       });
+      if (sort) params.set("sort", sort);
       if (category) params.set("category_id", category);
       if (kind) params.set("type", kind);
       if (active) params.set("is_active", active);
       const [result, nextCounts] = await Promise.all([
         api<Page<Product>>(
-          `${tab === "deleted" ? "/products/deleted" : "/products"}?${params}`,
-        ),
-        api<Counts>("/products/counts"),
+          `${tab === "deleted" ? "/products/deleted" : "/products"}?${params}`, { signal: request.signal }),
+        api<Counts>("/products/counts", { signal: request.signal }),
       ]);
+      if (!request.current()) return;
       setProducts(result.items);
+      if (!request.current()) return;
       setTotal(result.total);
+      if (!request.current()) return;
       setPages(result.total_pages);
+      if (!request.current()) return;
       setCounts(nextCounts);
     } catch (reason) {
+      if (!request.current()) return;
       setError(
         reason instanceof Error ? reason.message : t("common.loadFailed"),
       );
     } finally {
+      if (!request.current()) return;
       setLoading(false);
     }
   }
@@ -116,7 +130,7 @@ export default function ProductsPage() {
       .then(([categoryRows, unitRows, user]) => {
         setCategories(categoryRows);
         setUnits(unitRows);
-        setAdmin(["ADMIN", "SUPERADMIN"].includes(user.role.nama_role));
+        setAdmin(user.is_superadmin);
         setPermissions(new Set(user.role.permissions.map((item) => item.kode)));
       })
       .catch((reason) =>
@@ -130,13 +144,10 @@ export default function ProductsPage() {
   useEffect(() => {
     const timer = window.setTimeout(load, 300);
     return () => window.clearTimeout(timer);
-  }, [page, pageSize, query, category, kind, active, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, pageSize, query, category, kind, active, tab, filters.ready, sort]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    setPage(1);
-  }, [query, category, kind, active, tab]);
-  useEffect(() => {
-    if (tab === "deleted" && !canReadDeleted) setTab("active");
-  }, [tab, canReadDeleted]);
+    if (tab === "deleted" && !canReadDeleted && !loading) setTab("active");
+  }, [tab, canReadDeleted, loading]);
   function notify(message: string) {
     setToast(message);
     window.setTimeout(() => setToast(""), 3000);
@@ -330,6 +341,7 @@ export default function ProductsPage() {
             {total} {t("nav.products").toUpperCase()}
           </span>
         </div>
+        <FilterTools filters={filters} displayValues={{ category: categories.find((item) => String(item.id_kategori) === category)?.nama_kategori }} sortOptions={[{ value: "name_asc", label: t("filters.nameAsc") }, { value: "name_desc", label: t("filters.nameDesc") }]} />
         {error && !mode ? (
           <div className="error-box table-error">
             {error}
@@ -476,6 +488,7 @@ export default function ProductsPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}

@@ -1,4 +1,4 @@
-#include <Adafruit_SHT31.h>
+#include <DHT.h>
 #include <Arduino.h>
 #include <ArduinoMqttClient.h>
 #include <HX711.h>
@@ -13,17 +13,20 @@
 namespace {
 WiFiClient networkClient;
 MqttClient mqttClient(networkClient);
-Adafruit_SHT31 sht31;
+constexpr uint8_t DHT_PIN = 4;
+constexpr uint8_t DHT_TYPE = DHT22;
+
+DHT dht(DHT_PIN, DHT_TYPE);
 HX711 scale;
 Preferences preferences;
 
-bool shtReady = false;
+bool dhtReady = false;
 bool scaleReady = false;
 float calibrationFactor = 0.0F;
 unsigned long lastSensorPublish = 0;
 unsigned long lastHeartbeat = 0;
 unsigned long lastReconnectAttempt = 0;
-String shtStatus = "DISCONNECTED";
+String dhtStatus = "DISCONNECTED";
 String hxStatus = "DISCONNECTED";
 
 String topicFor(const char* sensorCode) {
@@ -58,8 +61,8 @@ String heartbeatPayload(const char* status) {
       "\",\"source\":\"IOT\",\"firmware_version\":\"" +
       jsonEscape(FIRMWARE_VERSION) + "\",\"boot_reason\":\"" +
       resetReasonText() + "\",\"sensor_status\":{\"" +
-      jsonEscape(TEMP_SENSOR_CODE) + "\":\"" + shtStatus + "\",\"" +
-      jsonEscape(HUM_SENSOR_CODE) + "\":\"" + shtStatus + "\",\"" +
+      jsonEscape(TEMP_SENSOR_CODE) + "\":\"" + dhtStatus + "\",\"" +
+      jsonEscape(HUM_SENSOR_CODE) + "\":\"" + dhtStatus + "\",\"" +
       jsonEscape(WEIGHT_SENSOR_CODE) + "\":\"" + hxStatus + "\"}";
   if (std::abs(calibrationFactor) > 0.000001F) {
     payload += ",\"calibration\":{\"sensor_code\":\"" +
@@ -146,23 +149,28 @@ void publishHeartbeat() {
 }
 
 void publishSensors() {
-  if (shtReady) {
-    const float temperature = sht31.readTemperature();
-    const float humidity = sht31.readHumidity();
+  // DHT22 - suhu dan kelembapan
+  if (dhtReady) {
+    const float temperature = dht.readTemperature();
+    const float humidity = dht.readHumidity();
+
     if (!std::isfinite(temperature) || !std::isfinite(humidity)) {
-      shtStatus = "ERROR";
-      Serial.println("SHT31 gagal dibaca; nilai 0 tidak dikirim");
+      dhtStatus = "ERROR";
+      Serial.println("DHT22 gagal dibaca; nilai tidak dikirim");
     } else {
-      shtStatus = "OK";
-    }
-    if (std::isfinite(temperature) && publishReading(TEMP_SENSOR_CODE, temperature)) {
-      Serial.printf("%s = %.2f C\n", TEMP_SENSOR_CODE, temperature);
-    }
-    if (std::isfinite(humidity) && publishReading(HUM_SENSOR_CODE, humidity)) {
-      Serial.printf("%s = %.2f %%\n", HUM_SENSOR_CODE, humidity);
+      dhtStatus = "OK";
+
+      if (publishReading(TEMP_SENSOR_CODE, temperature)) {
+        Serial.printf("%s = %.2f C\n", TEMP_SENSOR_CODE, temperature);
+      }
+
+      if (publishReading(HUM_SENSOR_CODE, humidity)) {
+        Serial.printf("%s = %.2f %%\n", HUM_SENSOR_CODE, humidity);
+      }
     }
   }
 
+  // HX711 - berat
   if (!scaleReady || !scale.is_ready()) {
     hxStatus = "ERROR";
     Serial.println("HX711 gagal dibaca; nilai 0 tidak dikirim");
@@ -171,7 +179,9 @@ void publishSensors() {
   } else {
     const float rawValue = static_cast<float>(scale.get_value(5));
     const float weightKg = rawValue / calibrationFactor;
+
     hxStatus = std::isfinite(weightKg) ? "OK" : "ERROR";
+
     if (publishReading(WEIGHT_SENSOR_CODE, weightKg, rawValue)) {
       Serial.printf("%s = %.3f kg\n", WEIGHT_SENSOR_CODE, weightKg);
     }
@@ -234,10 +244,21 @@ void setup() {
   delay(300);
   Serial.printf("SIMPAS ESP32 boot: %s\n", DEVICE_CODE);
 
-  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
-  shtReady = sht31.begin(SHT31_ADDRESS);
-  shtStatus = shtReady ? "OK" : "DISCONNECTED";
-  Serial.printf("SHT31: %s\n", shtReady ? "siap" : "belum terdeteksi");
+  dht.begin();
+delay(2000);
+
+const float testTemperature = dht.readTemperature();
+const float testHumidity = dht.readHumidity();
+
+dhtReady =
+    std::isfinite(testTemperature) &&
+    std::isfinite(testHumidity);
+
+dhtStatus = dhtReady ? "OK" : "DISCONNECTED";
+
+Serial.printf(
+    "DHT22: %s\n",
+    dhtReady ? "siap" : "belum terdeteksi");
 
   scale.begin(HX711_DOUT_PIN, HX711_SCK_PIN);
   preferences.begin("simpas-hx711", false);

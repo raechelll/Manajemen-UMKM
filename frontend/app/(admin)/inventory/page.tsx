@@ -1,5 +1,7 @@
 "use client";
 
+import { useListFilters } from "@/lib/useListFilters";
+import { FilterTools } from "@/components/FilterTools";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { Modal } from "@/components/Modal";
@@ -59,12 +61,14 @@ export default function InventoryPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selected, setSelected] = useState<Detail | null>(null);
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
-  const [warehouse, setWarehouse] = useState("");
-  const [status, setStatus] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const filters = useListFilters({ query: "", category: "", warehouse: "", status: "", page: 1, pageSize: 10, sort: "" });
+  const [sort] = filters.field("sort");
+  const [query, setQuery] = filters.field("query");
+  const [category, setCategory] = filters.field("category");
+  const [warehouse, setWarehouse] = filters.field("warehouse");
+  const [status, setStatus] = filters.field("status");
+  const [page, setPage] = filters.field("page");
+  const [pageSize, setPageSize] = filters.field("pageSize");
   const [pages, setPages] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -87,6 +91,7 @@ export default function InventoryPage() {
       );
   }, []);
   useEffect(() => {
+    if (!filters.ready) return;
     let active = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
@@ -95,6 +100,7 @@ export default function InventoryPage() {
         page_size: String(pageSize),
         search: query,
       });
+      if (sort) params.set("sort", sort);
       if (category) params.set("category_id", category);
       if (warehouse) params.set("warehouse_id", warehouse);
       if (status) params.set("stock_status", status);
@@ -121,8 +127,7 @@ export default function InventoryPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [page, pageSize, query, category, warehouse, status]);
-  useEffect(() => setPage(1), [pageSize, query, category, warehouse, status]);
+  }, [filters.ready, sort, page, pageSize, query, category, warehouse, status]);
   async function openDetail(productId: number) {
     try {
       setSelected(await api<Detail>(`/inventory/products/${productId}`));
@@ -197,6 +202,7 @@ export default function InventoryPage() {
             {t("inventory.rows", { count: total })}
           </span>
         </div>
+        <FilterTools filters={filters} displayValues={{ category: categories.find((item) => String(item.id_kategori) === category)?.nama_kategori, warehouse: warehouses.find((item) => String(item.id_gudang) === warehouse)?.nama_gudang }} sortOptions={[{ value: "stock_asc", label: t("filters.stockAsc") }, { value: "stock_desc", label: t("filters.stockDesc") }, { value: "name_asc", label: t("filters.nameAsc") }]} />
         {error ? <div className="error-box table-error">{error}</div> : null}
         <div className="table-wrap">
           {loading ? (
@@ -258,6 +264,7 @@ export default function InventoryPage() {
           )}
         </div>
         <Pagination
+          total={total}
           page={page}
           pages={pages}
           pageSize={pageSize}
